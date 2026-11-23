@@ -6,4 +6,6 @@
 | November 18th | Made some adjustments to the design after live data modeling and system design interviews | 0.5 hours |
 | November 23rd | Ingest pipeline phase 0, environment setup and learning about uv | 1 hour |
 | November 23rd | Ingest pipeline phase 1, spike page fetch, parser setup, parser tests | 1 hour |
+| November 23rd | Ingest pipeline phase 2, setup docker compose with neo4j and gds locally | 1 hour |
+
 
