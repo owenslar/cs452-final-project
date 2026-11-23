@@ -1,1 +1,17 @@
+# Secrets
+.env
 secrets.json
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local data (crawl queue, page cache)
+data/
+
+# OS / editor
+.DS_Store
+
+.vscode/
