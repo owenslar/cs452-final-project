@@ -15,3 +15,5 @@ data/
 .DS_Store
 
 .vscode/
+# Saved Letterboxd pages contain real user data. Keep local only.
+tests/fixtures/*.html
