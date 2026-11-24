@@ -8,4 +8,6 @@
 | November 23rd | Ingest pipeline phase 1, spike page fetch, parser setup, parser tests | 1 hour |
 | November 23rd | Ingest pipeline phase 2, setup docker compose with neo4j and gds locally | 1 hour |
 | November 23rd | Ingest pipeline phase 3, python scraper and ingest script, loaded first data into graph db | 2 hours |
+| November 24th | Ingest pipeline phase 4, python crawler and 500 user test run success | 2 hours |
+
 
