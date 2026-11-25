@@ -3,7 +3,11 @@
 Usage:
   uv run python -m ingest.crawl --target 500       # crawl until 500 users are in the graph
   uv run python -m ingest.crawl --status           # just print queue stats
-  caffeinate -i uv run python -m ingest.crawl --target 10000   # long run, keep Mac awake
+  caffeinate -is uv run python -m ingest.crawl --target 10000  # long run, keep Mac awake
+  uv run python -m ingest.crawl --target 10000 --delay 5        # even slower (default 3s)
+
+By default the crawl stops at the first Cloudflare challenge (403): that means
+"done for today". --retry-403 waits 5-10 min and retries instead (max 5 per run).
 
 How it works:
   1. First run only: seed the queue from the first pages of /members/popular/.
@@ -27,7 +31,7 @@ from datetime import datetime
 from ingest import config
 from ingest.crawl_queue import CrawlQueue
 from ingest.db import get_driver
-from ingest.http import BackoffLimitReached, Blocked, PoliteClient
+from ingest.http import JITTER, MIN_DELAY, BackoffLimitReached, Blocked, PoliteClient
 from ingest.loader import load_user
 from ingest.parse import parse_favorites, parse_usernames
 
@@ -106,6 +110,7 @@ class Crawler:
         log(
             f"loaded {s['loaded (has favorites)']}/{self.target} | pending {s['pending']} | "
             f"no-favs {s['no favorites']} | 404 {s['missing (404)']} | failed {s['failed']} | "
+            f"403s {self.client.total_403} | "
             f"requests {self.client.network_requests} ({self.client.network_requests / minutes:.0f}/min) | "
             f"+{rate:.0f} users/min | ETA {eta}"
         )
@@ -132,6 +137,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--target", type=int, default=500, help="stop once this many users with favorites are loaded")
     parser.add_argument("--status", action="store_true", help="print queue stats and exit (no requests)")
+    parser.add_argument(
+        "--delay", type=float, default=MIN_DELAY,
+        help=f"minimum seconds between requests (default {MIN_DELAY}, plus up to {JITTER}s jitter)",
+    )
+    parser.add_argument(
+        "--retry-403", action="store_true",
+        help="on a Cloudflare challenge, wait 5-10 min and retry instead of stopping (max 5 per run)",
+    )
     args = parser.parse_args()
 
     if args.status:
@@ -142,14 +155,18 @@ def main() -> None:
 
     lock = acquire_lock()
     queue = CrawlQueue()
-    with PoliteClient() as client, get_driver() as driver:
+    if args.delay < 1.0:
+        sys.exit("--delay below 1.0s is not allowed (be polite).")
+    with PoliteClient(min_delay=args.delay, log=log, retry_403=args.retry_403) as client, get_driver() as driver:
+        on_403 = "wait and retry" if args.retry_403 else "stop for the day"
+        log(f"request delay: {args.delay:.1f}s + up to {JITTER:.1f}s jitter | on challenge: {on_403}")
         crawler = Crawler(queue, client, driver, args.target)
         try:
             crawler.run()
         except KeyboardInterrupt:
             log("stopped by Ctrl-C (safe to rerun; progress is saved)")
         except Blocked as exc:
-            log(f"STOPPED: Letterboxd blocked the request ({exc}). Don't retry; slow down or shrink the target.")
+            log(f"STOPPED: Cloudflare challenge ({exc}). Done for today; rerun tomorrow.")
             sys.exit(2)
         except BackoffLimitReached as exc:
             log(f"STOPPED: {exc}. Wait a while (hours), then rerun with care.")

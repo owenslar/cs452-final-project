@@ -12,7 +12,7 @@ def no_sleeping(monkeypatch):
     monkeypatch.setattr(http_mod.time, "sleep", lambda s: None)
 
 
-def make_client(tmp_path, responses):
+def make_client(tmp_path, responses, retry_403=False):
     """responses: list of (status, body) returned in order."""
     calls = []
 
@@ -21,7 +21,14 @@ def make_client(tmp_path, responses):
         status, body = responses[min(len(calls), len(responses)) - 1]
         return httpx.Response(status, text=body)
 
-    client = PoliteClient(cache_dir=tmp_path, min_delay=0, transport=httpx.MockTransport(handler))
+    client = PoliteClient(
+        cache_dir=tmp_path / "cache",
+        min_delay=0,
+        transport=httpx.MockTransport(handler),
+        blocked_dir=tmp_path / "blocked",
+        log=lambda msg: None,
+        retry_403=retry_403,
+    )
     return client, calls
 
 
@@ -53,7 +60,42 @@ def test_gives_up_after_too_many_backoffs(tmp_path):
         client.get("https://example.test/a/")
 
 
-def test_challenge_page_raises_blocked(tmp_path):
-    client, _ = make_client(tmp_path, [(200, "<title>Just a moment...</title>")])
+def test_default_stops_at_first_403_and_saves_page(tmp_path):
+    client, calls = make_client(tmp_path, [(403, "challenge page"), (200, "ok")])
     with pytest.raises(Blocked):
         client.get("https://example.test/a/")
+    assert len(calls) == 1
+    saved = list((tmp_path / "blocked").glob("*.html"))
+    assert len(saved) == 1 and saved[0].read_text() == "challenge page"
+
+
+def test_single_403_waits_saves_page_and_recovers(tmp_path):
+    client, calls = make_client(tmp_path, [(403, "forbidden page"), (200, "ok")], retry_403=True)
+    page = client.get("https://example.test/a/")
+    assert page.status == 200 and len(calls) == 2
+    saved = list((tmp_path / "blocked").glob("*.html"))
+    assert len(saved) == 1 and saved[0].read_text() == "forbidden page"
+    assert client.total_403 == 1
+
+
+def test_three_403s_in_a_row_raises_blocked(tmp_path):
+    client, calls = make_client(tmp_path, [(403, "")], retry_403=True)
+    with pytest.raises(Blocked):
+        client.get("https://example.test/a/")
+    assert len(calls) == 3
+
+
+def test_challenge_page_with_200_counts_as_403(tmp_path):
+    client, calls = make_client(tmp_path, [(200, "<title>Just a moment...</title>")], retry_403=True)
+    with pytest.raises(Blocked):
+        client.get("https://example.test/a/")
+    assert len(calls) == 3
+
+
+def test_too_many_403s_in_one_run_raises_blocked(tmp_path):
+    # Alternating 403 / 200: never 3 in a row, but the run-wide limit still stops it.
+    client, _ = make_client(tmp_path, [(403, ""), (200, "ok")] * 10, retry_403=True)
+    with pytest.raises(Blocked):
+        for i in range(10):
+            client.get(f"https://example.test/{i}/")
+    assert client.total_403 == http_mod.MAX_TOTAL_403 + 1

@@ -9,5 +9,6 @@
 | November 23rd | Ingest pipeline phase 2, setup docker compose with neo4j and gds locally | 1 hour |
 | November 23rd | Ingest pipeline phase 3, python scraper and ingest script, loaded first data into graph db | 2 hours |
 | November 24th | Ingest pipeline phase 4, python crawler and 500 user test run success | 2 hours |
+| November 24th | Ingest pipeline phase 5 (part 1), ran the main crawler script for ~5 hours. Scraped about 4000 users and stopped the script because I got some cloudflare challenges. I monitored the script closely while it was running and made some small adjustments, coming out to about 2 hours of work | 2 hours |
 
 
