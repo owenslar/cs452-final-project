@@ -1,0 +1,214 @@
+# Plan 02: Post-processor + recommendation queries (Nov 28–29)
+
+**Goal:** turn the graph into recommendations we've checked by hand before
+building any API or UI. At the end, a CLI prints ranked, explained
+recommendations for any 1–4 seed films, and every query the API needs exists
+as a tested Python function.
+
+**Out of scope (next plans):** FastAPI endpoints, frontend, personalized
+PageRank (v3, stretch), Letterboxd username import (stretch).
+
+**Builds on:** plan 01's graph: 4,630 users, 4,129 films, 18,160 `FAVORITED`
+edges, TMDB metadata on films.
+
+---
+
+## What the data looks like (measured Nov 28)
+
+| | |
+| :--- | :--- |
+| Film pairs that share ≥1 fan | 24,573 |
+| Film pairs that share ≥2 fans | 1,689 |
+| Most fans any pair shares | 11 |
+| Films with exactly 1 fan | 2,259 (55%) |
+| Films with ≥25 fans | 152 |
+| Most-favorited film | La La Land (146) |
+
+**What this means for the design:**
+- Scores will be small integers with lots of ties. A tiebreak is required
+  (niche-adjusted score, then `fan_count`, then title).
+- A hard `shared_fans ≥ 2` rule would leave most seeds with almost nothing.
+  The threshold is a parameter, defaulting to 1. **One-person links are a
+  feature, not noise:** the point of the project is "someone who loves your
+  film also loves this weird thing." Results say how many people back each
+  recommendation so the UI can show it ("1 person who loves Stalker").
+- A niche seed (1–3 fans) gets only a handful of 1-hop results. A simple
+  **2-hop fill** (see Phase 3) handles that case now; full PageRank (v3) stays
+  a stretch goal.
+
+---
+
+## Phase 0: Layout (~15 min) ✅
+
+New package shared by the CLI now and FastAPI later, so queries are written
+once:
+```
+backend/
+  __init__.py
+  queries.py        # all read-only Cypher + Python functions returning plain dicts
+  recommend_cli.py  # `uv run python -m backend.recommend_cli ...`
+ingest/
+  postprocess.py    # write side: fan_count, CO_FAVORITED, full-text index
+tests/
+  test_postprocess.py
+  test_queries.py
+```
+- `backend/` reuses `ingest/db.py`'s `get_driver()` (move it to a shared spot
+  later if it gets awkward).
+- Done: `backend/queries.py` has `read()`, which every query goes through.
+  It's a READ-mode transaction, and a test confirms Neo4j rejects a write sent
+  through it. The CLI is a stub that connects and prints film counts.
+- Every query in `backend/queries.py` runs in a **READ** session with
+  **parameters only** (no string-built Cypher), as the design doc requires.
+
+## Phase 1: Post-processor (~1 hr)
+
+`uv run python -m ingest.postprocess`: idempotent, rerun after any crawl or
+enrich. Prints counts when done.
+
+1. **`fan_count`** on every film:
+   ```cypher
+   MATCH (f:Film) SET f.fan_count = COUNT { (f)<-[:FAVORITED]-() }
+   ```
+2. **`CO_FAVORITED {weight}`**: delete and rebuild (cheap at ~25k edges).
+   One edge per pair, stored in one direction (`a.slug < b.slug`) and queried
+   undirected:
+   ```cypher
+   MATCH ()-[c:CO_FAVORITED]->() DELETE c;   // in batches if needed
+   MATCH (a:Film)<-[:FAVORITED]-(u:User)-[:FAVORITED]->(b:Film)
+   WHERE a.slug < b.slug
+   WITH a, b, count(u) AS weight
+   CREATE (a)-[:CO_FAVORITED {weight: weight}]->(b)
+   ```
+3. **Full-text index** for the search box, on title and TMDB's English and
+   original titles (so "Three Colors" and "Nausicaa" both work):
+   ```cypher
+   CREATE FULLTEXT INDEX film_titles IF NOT EXISTS
+   FOR (f:Film) ON EACH [f.title, f.tmdb_title, f.original_title]
+   ```
+   Add it to `ingest/schema.cypher` so a fresh database gets it too.
+4. **Component id** for the disconnected-island fallback: run GDS WCC over
+   `CO_FAVORITED` and store `f.component` plus `f.component_size`. The UI can
+   then say "this film is only connected to N others."
+
+**Check:**
+- `fan_count` sums to 18,160.
+- There are 24,573 `CO_FAVORITED` edges with a max weight of 11.
+- `SHOW INDEXES` lists `film_titles`.
+- Running it twice gives the same counts.
+
+## Phase 2: Search + v1 + v2 (~2 hrs)
+
+Functions in `backend/queries.py`:
+
+1. **`search_films(q, limit=10)`**: full-text query with prefix matching
+   (`stalk*`), ranked by text score and then `fan_count`. Returns slug, title,
+   year, poster_path, fan_count. User input is escaped for Lucene syntax and
+   passed as a parameter.
+2. **`recommend(seeds, alpha=0.5, min_shared=1, limit=20)`**, using v1 + v2
+   from the design doc:
+   ```cypher
+   MATCH (seed:Film)<-[:FAVORITED]-(u:User)
+   WHERE seed.slug IN $seeds
+   WITH u, collect(seed.slug) AS seeds_hit, count(seed) AS overlap
+   MATCH (u)-[:FAVORITED]->(rec:Film)
+   WHERE NOT rec.slug IN $seeds
+   WITH rec, sum(overlap * overlap) AS score, count(u) AS shared_fans,
+        collect(seeds_hit) AS via
+   WHERE shared_fans >= $min_shared
+   RETURN rec, score, shared_fans, via,
+          score / (rec.fan_count ^ $alpha) AS niche_score
+   ORDER BY niche_score DESC, rec.fan_count ASC, rec.title
+   LIMIT $limit
+   ```
+   - `alpha = 0` gives raw v1, and `alpha = 1` is fully niche.
+   - Each result includes **why**: how many people connect it to each seed
+     (from `via`, flattened in Python). For example, "4 people who love Stalker,
+     1 who loves Heat."
+   - Also return `shared_genres` (the recommendation's genres ∩ the seeds'
+     genres) for the "surprise" label.
+3. **Input validation in Python:** 1–4 unique seeds that exist in the graph,
+   `0 ≤ alpha ≤ 1`, `1 ≤ limit ≤ 50`. Pydantic comes with FastAPI later; plain
+   checks are fine for now.
+
+## Phase 3: Fallbacks + 2-hop fill (~1 hr)
+
+1. **Seed diagnostics:** for each seed return `fan_count`, its number of
+   `CO_FAVORITED` neighbors and `component_size`. The CLI and UI use this to
+   warn "only 1 person in our data loves this film."
+2. **2-hop fill:** if 1-hop returns fewer than `limit` results, top up from
+   films two `CO_FAVORITED` steps away. Score them as the product of the two
+   edge weights, scaled down (e.g. × 0.25) so they always rank below 1-hop
+   results. Label them `hops: 2` so the UI can mark them as farther from your
+   taste.
+3. **Nothing reachable** (an isolated film or a tiny island): return an empty
+   list plus a `reason`. Never an error.
+
+## Phase 4: Graph view data (~1 hr)
+
+**`neighborhood(seeds, rec_slugs, max_fans_per_seed=15)`** returns
+`{nodes, edges}` ready for Sigma.js:
+- **Film nodes:** the seeds and recommendations, with title and poster_path.
+- **Fan nodes:** anonymous ids only. Hashed user_ids are never exposed; they're
+  replaced with `fan-1`, `fan-2`, … per response.
+- **`FAVORITED` edges:** between those fans and those films.
+- **Cap on fans:** fans per seed are capped, preferring fans who connect to a
+  recommendation, so popular seeds like La La Land (146 fans) don't flood the
+  view.
+
+**`paths(seed, rec)`**: the fans connecting one seed to one recommendation,
+for "show path" highlighting.
+
+## Phase 5: CLI + hand tuning (~1 hr, needs you)
+
+```
+uv run python -m backend.recommend_cli "stalker" "paddington 2" --alpha 0.5
+uv run python -m backend.recommend_cli --search "three colors"
+```
+- Seeds can be given as search text. The CLI picks the top search hit and
+  prints which film it used.
+- Output columns: rank, title (year), score, shared_fans, fan_count, hops,
+  "via" explanation, shared genres.
+
+**Tuning session:** you pick 4–5 seed sets you know well, from popular
+(La La Land, Interstellar) to niche. We compare `alpha = 0, 0.3, 0.5, 0.7, 1`
+and choose the default that gives "surprising but believable." Record the
+choice and a few example outputs in this plan, as material for the
+presentation.
+
+## Phase 6: Tests (alongside each phase)
+
+- `test_postprocess.py`:
+  - Load a few `zz-test-` users into the live Neo4j (same pattern as
+    `test_loader.py`).
+  - Check `fan_count` and `CO_FAVORITED` weights against hand-computed values.
+  - Clean up afterwards.
+  - Restrict the rebuild to test films so it doesn't take long.
+- `test_queries.py`:
+  - Small hand-made graph: the design doc's user_a/b/c example.
+  - Check v1 scores (the `overlap²` effect), that α reorders results, that
+    seeds are excluded, the 2-hop fill and its labels, the empty-result
+    reason, and that the neighborhood contains no user_ids.
+  - Check that search escapes Lucene special characters.
+
+---
+
+## Done when
+- [ ] `ingest.postprocess` runs idempotently. Counts match the table above
+- [ ] `film_titles` full-text index is in `schema.cypher` and the database
+- [ ] `search_films`, `recommend`, `neighborhood` and `paths` exist in
+  `backend/queries.py`, read-only and parameterized
+- [ ] Niche seeds get 2-hop results or a clear reason, never an error
+- [ ] Default α chosen from the hand-tuning session, with examples recorded here
+- [ ] Tests pass
+- [ ] Project log updated
+
+## Risks
+- **Single-person links** (most pairs) are intended. They're the "weird
+  thing someone loves" the project is about. Just make it visible ("1
+  person") so it reads as a personal pick, not a consensus.
+- **Popularity bias** may still show through at the α we choose, because the
+  ~150 films with 25+ fans connect to everything. α tuning is the fix, and the
+  "via" counts make it visible.
+- **Snowball bias** (from plan 01): taste leans toward "film Twitter." Worth a
+  slide.
