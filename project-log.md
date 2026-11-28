@@ -13,7 +13,9 @@
 | November 25th and 26th | Ingest pipeline tmdb enricher, created and ran scripts to pull in tmdb data to enrich the existing movie data in the dataset, loaded this into the graph database and did extra matching for films that didn't match up directly | 4 hours |
 | November 26th | Adjustments to plan doc and design doc after ingest pipeline, added functionality to tmdb enricher for films that don't have matches in tmdb search | 1.5 hours |
 | November 28th | Create and review plan doc for reccomendation post processing and reccomendation phase 0 | 1 hour |
+| November 28th | Post processor phase 1, post processing script that creates co-favorited edges, and fan_count property on film nodes | 1 hour |
 
-Current time total: 19.5
+
+Current time total: 20.5
 
 

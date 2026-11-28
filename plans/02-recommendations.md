@@ -61,7 +61,7 @@ tests/
 - Every query in `backend/queries.py` runs in a **READ** session with
   **parameters only** (no string-built Cypher), as the design doc requires.
 
-## Phase 1: Post-processor (~1 hr)
+## Phase 1: Post-processor (~1 hr) ✅
 
 `uv run python -m ingest.postprocess`: idempotent, rerun after any crawl or
 enrich. Prints counts when done.
@@ -96,6 +96,24 @@ enrich. Prints counts when done.
 - There are 24,573 `CO_FAVORITED` edges with a max weight of 11.
 - `SHOW INDEXES` lists `film_titles`.
 - Running it twice gives the same counts.
+
+**Result (Nov 28):**
+- Runtime: 2–8 s, and a rerun gives identical counts.
+- `fan_count` covers 4,129 films and sums to 18,160.
+- 24,573 `CO_FAVORITED` edges (1,689 with weight ≥ 2), max weight 11
+  (Dead Poets Society ↔ The Perks of Being a Wallflower).
+- 61 components:
+  - main: 3,919 films
+  - 2 groups of 7
+  - 45 groups of 4 (one person's top 4 that nobody else shares)
+  - 3 pairs
+  - 10 films with no edges at all (their only fans list just 1 favorite)
+- The full-text index uses the `standard-folding` analyzer, so `nausicaa`
+  finds Nausicaä and `amelie` finds Amélie. To change index options:
+  `DROP INDEX film_titles`, then rerun.
+- Search note for Phase 2: plain `three colors` matches *any* word (¡Three
+  Amigos! ranks first). Build queries that require every word
+  (`+three +colors*`).
 
 ## Phase 2: Search + v1 + v2 (~2 hrs)
 
