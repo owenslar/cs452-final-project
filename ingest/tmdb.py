@@ -71,6 +71,15 @@ class TMDBClient:
             r.setdefault("release_date", r.get("first_air_date"))
         return results
 
+    def details(self, kind: str, tmdb_id: int) -> dict:
+        """/movie/{id} or /tv/{id}, normalized to look like a search result."""
+        d = self._get(f"/{kind}/{tmdb_id}")
+        d.setdefault("title", d.get("name"))
+        d.setdefault("original_title", d.get("original_name"))
+        d.setdefault("release_date", d.get("first_air_date"))
+        d["genre_ids"] = [g["id"] for g in d.get("genres", [])]
+        return d
+
     def close(self) -> None:
         self._client.close()
 

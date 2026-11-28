@@ -13,21 +13,28 @@ Makes no requests to Letterboxd. Films are looked up by title + year:
   2. /search/movie without a year  (catches release years off by one)
   3. /search/tv, with then without the year (miniseries, specials, etc.)
 Each film gets tmdb_match = 'exact' | 'fuzzy' | 'none', so doubtful matches can be reviewed.
+Hand-checked fixes live in ingest/tmdb_overrides.json (tmdb_match = 'manual', or 'none'
+for a cleared match). Edited overrides are re-applied automatically on the next run.
 Resumable: films already enriched are skipped. Letterboxd title/year are never overwritten.
 """
 
 import argparse
+import json
 import time
+from pathlib import Path
 
 from ingest.db import get_driver
 from ingest.match import best_match, query_variants
 from ingest.tmdb import TMDBClient
 
 BATCH_SIZE = 50
+OVERRIDES_PATH = Path(__file__).with_name("tmdb_overrides.json")
 
 _TODO = """
 MATCH (f:Film)
-WHERE $redo_all OR f.enriched_at IS NULL OR ($retry_none AND f.tmdb_match = 'none')
+WHERE $redo_all OR f.enriched_at IS NULL OR ($retry_none AND f.tmdb_match = 'none' AND f.tmdb_override IS NULL)
+   // override added or edited since it was last applied (-1 stands for "no match")
+   OR (f.slug IN keys($overrides) AND (f.tmdb_override IS NULL OR coalesce(f.tmdb_id, -1) <> $overrides[f.slug]))
 RETURN f.slug AS slug, f.title AS title, f.year AS year
 ORDER BY COUNT { (f)<-[:FAVORITED]-() } DESC, f.slug
 """
@@ -45,7 +52,8 @@ SET f.enriched_at     = datetime(),
     f.poster_path     = row.poster_path,
     f.genres          = row.genres,
     f.tmdb_popularity = row.popularity,
-    f.overview        = row.overview
+    f.overview        = row.overview,
+    f.tmdb_override   = row.override
 """
 
 
@@ -81,11 +89,28 @@ def lookup(tmdb: TMDBClient, title: str, year: int | None) -> tuple[dict | None,
     return fuzzy or sole or (None, "none", "")
 
 
+def load_overrides(path: Path = OVERRIDES_PATH) -> dict[str, dict]:
+    data = json.loads(path.read_text())
+    return {slug: o for slug, o in data.items() if not slug.startswith("_")}
+
+
+def override_row(slug: str, override: dict, tmdb: TMDBClient, genre_names: dict[int, str]) -> dict:
+    """Row for a hand-checked film: TMDB details for the given id, then any fields set in the override."""
+    if override.get("id") is None:
+        return {**to_row(slug, None, "none", "", genre_names), "override": True}
+    result = tmdb.details(override["type"], override["id"])
+    row = to_row(slug, result, "manual", override["type"], genre_names)
+    for field in ("poster_path", "genres"):
+        if field in override:
+            row[field] = override[field]
+    return {**row, "override": True}
+
+
 def to_row(slug: str, result: dict | None, quality: str, kind: str, genre_names: dict[int, str]) -> dict:
     if result is None:
         return {"slug": slug, "match": "none", "tmdb_id": None, "tmdb_type": None, "tmdb_title": None,
                 "original_title": None, "release_date": None, "poster_path": None, "genres": None,
-                "popularity": None, "overview": None}
+                "popularity": None, "overview": None, "override": None}
     return {
         "slug": slug,
         "match": quality,
@@ -98,32 +123,39 @@ def to_row(slug: str, result: dict | None, quality: str, kind: str, genre_names:
         "genres": [genre_names[g] for g in result.get("genre_ids", []) if g in genre_names],
         "popularity": result.get("popularity"),
         "overview": result.get("overview") or None,
+        "override": None,
     }
 
 
 def enrich(limit: int | None, retry_none: bool, redo_all: bool = False) -> None:
     with get_driver() as driver, TMDBClient() as tmdb:
-        todo, _, _ = driver.execute_query(_TODO, retry_none=retry_none, redo_all=redo_all)
+        overrides = load_overrides()
+        override_ids = {slug: (o.get("id") if o.get("id") is not None else -1) for slug, o in overrides.items()}
+        todo, _, _ = driver.execute_query(_TODO, retry_none=retry_none, redo_all=redo_all, overrides=override_ids)
         todo = todo[:limit] if limit else todo
         print(f"{len(todo)} films to enrich")
         if not todo:
             return
         genre_names = tmdb.genre_names()
-        counts = {"exact": 0, "fuzzy": 0, "none": 0}
+        counts = {"exact": 0, "fuzzy": 0, "manual": 0, "none": 0}
         rows: list[dict] = []
         started = time.monotonic()
         try:
             for i, film in enumerate(todo, start=1):
-                result, quality, kind = lookup(tmdb, film["title"], film["year"])
-                counts[quality] += 1
-                rows.append(to_row(film["slug"], result, quality, kind, genre_names))
+                if film["slug"] in overrides:
+                    row = override_row(film["slug"], overrides[film["slug"]], tmdb, genre_names)
+                else:
+                    result, quality, kind = lookup(tmdb, film["title"], film["year"])
+                    row = to_row(film["slug"], result, quality, kind, genre_names)
+                counts[row["match"]] += 1
+                rows.append(row)
                 if len(rows) >= BATCH_SIZE:
                     driver.execute_query(_WRITE, rows=rows)
                     rows = []
                 if i % 250 == 0 or i == len(todo):
                     elapsed = time.monotonic() - started
                     print(f"  {i}/{len(todo)} | exact {counts['exact']} | fuzzy {counts['fuzzy']} | "
-                          f"none {counts['none']} | {tmdb.requests} API requests | {elapsed:.0f}s", flush=True)
+                          f"manual {counts['manual']} | none {counts['none']} | {tmdb.requests} API requests | {elapsed:.0f}s", flush=True)
         except KeyboardInterrupt:
             print("stopped by Ctrl-C; progress saved, rerun to continue")
         finally:
@@ -146,6 +178,10 @@ def report() -> None:
                       RETURN f.title AS t, f.year AS y, f.tmdb_title AS tt, f.release_date AS d, f.tmdb_type AS k
                       ORDER BY COUNT { (f)<-[:FAVORITED]-() } DESC LIMIT 15"""):
             print(f"  {r['t']} ({r['y']})  ->  {r['tt']} ({(r['d'] or '????')[:4]}) [{r['k']}]")
+        print("\nHand-checked (ingest/tmdb_overrides.json):")
+        for r in q("""MATCH (f:Film) WHERE f.tmdb_override
+                      RETURN f.title AS t, f.year AS y, f.tmdb_title AS tt, f.tmdb_type AS k ORDER BY f.title"""):
+            print(f"  {r['t']} ({r['y']})  ->  {r['tt'] or 'no match'}" + (f" [{r['k']}]" if r['k'] else ""))
         print("\nUnmatched, most-favorited first:")
         for r in q("""MATCH (f:Film {tmdb_match: 'none'})
                       RETURN f.title AS t, f.year AS y, COUNT { (f)<-[:FAVORITED]-() } AS fans

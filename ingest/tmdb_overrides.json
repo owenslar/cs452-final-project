@@ -1,0 +1,19 @@
+{
+  "_comment": "Hand-checked TMDB matches that override automatic search. Keyed by Letterboxd film slug. 'id': null means no TMDB match (clears a wrong automatic one). Other fields (poster_path, genres) override what TMDB returns. Applied by `uv run python -m ingest.enrich`.",
+  "twin-peaks-the-return": {
+    "type": "tv",
+    "id": 342451,
+    "poster_path": "/ei7odFMfdnNV9pr5LyfrAAQOFes.jpg",
+    "genres": ["Drama", "Mystery"],
+    "note": "TMDB entry 'Twin Peaks (2017)' has no poster or genres; poster from Twin Peaks season 3 ('The Return'), genres from the original series"
+  },
+  "sense8-happy-fcking-new-year": {
+    "type": "tv",
+    "id": 337675,
+    "note": "Called 'Sense8: A Christmas Special' on TMDB"
+  },
+  "absolutely": {
+    "id": null,
+    "note": "Automatic fuzzy match 'Absolutely Knot' was wrong; the right film isn't findable by TMDB search"
+  }
+}

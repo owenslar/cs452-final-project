@@ -11,5 +11,8 @@
 | November 24th | Ingest pipeline phase 4, python crawler and 500 user test run success | 2 hours |
 | November 24th | Ingest pipeline phase 5 (part 1), ran the main crawler script for ~5 hours. Scraped about 4000 users and stopped the script because I got some cloudflare challenges. I monitored the script closely while it was running and made some small adjustments, coming out to about 2 hours of work | 2 hours |
 | November 25th and 26th | Ingest pipeline tmdb enricher, created and ran scripts to pull in tmdb data to enrich the existing movie data in the dataset, loaded this into the graph database and did extra matching for films that didn't match up directly | 4 hours |
+| November 26th | Adjustments to plan doc and design doc after ingest pipeline, added functionality to tmdb enricher for films that don't have matches in tmdb search | 1.5 hours |
+
+Current time total: 18.5
 
 

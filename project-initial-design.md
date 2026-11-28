@@ -1,5 +1,8 @@
 # Project Initial Design — "Four Degrees"
 
+*Updated Nov 26 to match the finished ingest pipeline (crawl size, enrichment
+method, crawl rate). Details: `plans/01-ingest-pipeline.md`.*
+
 ## 1. Summary
 
 **A movie recommender built on one signal: other people's top 4.**
@@ -69,9 +72,14 @@ erDiagram
         string title
         int year
         int tmdb_id
+        string tmdb_type "movie | tv (miniseries, specials)"
+        string tmdb_title "TMDB's English title"
+        string release_date
         string poster_path "TMDB image path, e.g. /abc123.jpg"
         list genres "e.g. [Drama, Sci-Fi]"
         float tmdb_popularity "niche-ness signal"
+        string overview
+        string tmdb_match "exact | fuzzy | manual | none"
         int fan_count "number of users who favorited it"
     }
     CO_FAVORITED {
@@ -146,27 +154,32 @@ Path from Stalker to Paddington 2:
 erDiagram
     CRAWL_QUEUE {
         string username PK
-        string status "pending | done | failed | private"
+        string status "pending | done | missing | failed"
         int attempts
         datetime last_attempt
         string discovered_from
+        int favorites_count
+        bool expanded "followers/following already read"
     }
 ```
 
 This keeps the scraper resumable and stops it from re-crawling profiles. It
-stays out of Neo4j because it's operational data, not graph data.
+stays out of Neo4j because it's operational data, not graph data. It's also
+the only place real usernames are stored (gitignored, never committed).
 
-### Rough size (and why it fits the free tier)
-| | Estimate at 25k users |
-| :--- | :--- |
-| User nodes | 25,000 |
-| Film nodes | ~20,000 |
-| `FAVORITED` edges | ~100,000 |
-| `CO_FAVORITED` edges | ≤150,000 |
+### Size (and why it fits the free tier)
+| | Original estimate (25k users) | Actual (Nov 26) |
+| :--- | :--- | :--- |
+| User nodes | 25,000 | 4,630 |
+| Film nodes | ~20,000 | 4,129 |
+| `FAVORITED` edges | ~100,000 | 18,160 |
+| `CO_FAVORITED` edges | ≤150,000 | ≤27,000 (not built yet) |
 
 This runs on Neo4j Community in Docker on my laptop, which has no node or edge
-limits, so the only constraint is how long the crawl takes. At ~1 request/sec,
-25k profiles is about 7 hours of background crawling.
+limits, so the only constraint is how long the crawl takes. The crawl ran at
+one request every 3–4 seconds and stopped at 4,630 users when Letterboxd's
+Cloudflare started showing challenge pages (see risks). 88% of favorite slots
+are on films with 2+ fans, which is enough for co-occurrence recommendations.
 
 ---
 
@@ -179,7 +192,7 @@ flowchart LR
     IMG[(TMDB image CDN<br/>no key needed)]
 
     subgraph Ingest ["Ingest (Python, run locally)"]
-        S[Scraper<br/>httpx + selectolax<br/>~1 req/sec]
+        S[Scraper<br/>httpx + selectolax<br/>1 req / 3–4 sec]
         Q[(SQLite<br/>crawl queue)]
         E[Enricher<br/>posters, genres,<br/>popularity]
         P[Post-processor<br/>builds CO_FAVORITED,<br/>fan_count, search index]
@@ -210,7 +223,7 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | Scraper | Python, `httpx`, `selectolax`/BeautifulSoup | Letterboxd's API is invite-only, so profile HTML is the only source | Free |
 | User discovery | Snowball crawl: popular members page → their followers/following | Builds a connected graph instead of random isolated users | Free |
-| Enrichment | TMDB API (Letterboxd film pages include the TMDB id) | Posters, genres, popularity | Free with API key |
+| Enrichment | TMDB API search by title + year (Letterboxd's film data comes from TMDB, so 99% match exactly; hand-checked overrides for the rest) | Posters, genres, popularity. No extra Letterboxd requests | Free with API key |
 | Graph DB | **Neo4j Community** (Cypher) in Docker, with the free Graph Data Science (GDS) plugin | Native graph traversal, good tooling (Neo4j Browser), the most widely used graph DB. Local means no size caps or idle pauses | Free |
 | Backend | **FastAPI** + official `neo4j` Python driver | Same language as the scraper, generates API docs automatically | Free (runs locally) |
 | Frontend | **React + Vite** with **Sigma.js + graphology** | Sigma renders large graphs with WebGL. graphology includes ForceAtlas2 layout and Louvain | Free (Vite dev server) |
@@ -228,7 +241,7 @@ nodes).
 ### Film search & selection
 When choosing seed films, users search **our own Film nodes in Neo4j**, not
 TMDB directly.
-- **Why not search TMDB?** TMDB has ~1M movies and our graph has ~20k. A film
+- **Why not search TMDB?** TMDB has ~1M movies and our graph has ~4k. A film
   that no scraped user favorited has no edges, so selecting it would return
   zero recommendations. Searching Neo4j guarantees every selectable film is
   connected to the graph.
@@ -288,9 +301,10 @@ defending a public service.
   count and result limit) so one request can't start a huge traversal.
 - **Privacy:** store a hash of each username and never show handles in the UI.
   Collect only public favorites.
-- **Polite scraping:** honor `robots.txt`, throttle to ~1 request/sec, cache
-  pages so nothing is fetched twice, and keep the dataset small and
-  non-commercial. Letterboxd's terms restrict automated collection, so this is
+- **Polite scraping:** honor `robots.txt`, one request every 3–4 seconds with
+  an honest User-Agent, cache pages so nothing is fetched twice, back off on
+  429/5xx, stop at the first Cloudflare challenge (no attempts to bypass it),
+  and keep the dataset small and non-commercial. Letterboxd's terms restrict automated collection, so this is
   scoped as a small academic project and the raw data is not redistributed.
 - **No user accounts** in the MVP, so there are no passwords to protect.
 
@@ -330,6 +344,10 @@ defending a public service.
 *Target: MVP done before my presentation on **Mon Dec 7**. Last day of class
 is Dec 10. Thanksgiving break is Nov 25–28.*
 
+*Actual progress is tracked in `project-log.md`. The ingest pipeline took until
+Nov 26 (crawl, then TMDB enricher), so the Nov 23–24 goals (v1 query,
+post-processor) are next.*
+
 | Date | Goal |
 | :--- | :--- |
 | Tue Nov 17 | Repo set up, initial design doc |
@@ -354,11 +372,18 @@ is Dec 10. Thanksgiving break is Nov 25–28.*
 ---
 
 ## 6. Open questions & risks
-- **Scraping may get blocked** (Cloudflare / 403s). Fallbacks: slower rate,
-  `curl_cffi` browser impersonation, or a smaller hand-curated user set.
+- **Scraping may get blocked** (Cloudflare / 403s). *What happened:* managed
+  challenges after ~4k requests in a day, then right away on the next day. We
+  slowed to 3–4 s/request, made the crawler stop at the first challenge, and
+  accepted a smaller dataset (4,630 users) rather than impersonating a browser.
 - **Popularity bias.** Without the niche adjustment, recommendations will be
   dominated by the same ~50 canon films. This needs tuning.
 - **Sparse niche films.** A film with 1 fan gives a noisy signal. Require a
-  minimum `shared_fans ≥ 2`?
+  minimum `shared_fans ≥ 2`? With the actual data, v1 works well for films
+  with ~25+ fans; sparser films need multi-hop (v3).
+- **Disconnected films.** The graph has 60 small islands (~210 films) not
+  connected to the main component, so some seeds can't reach most of the
+  graph. The UI needs a "not enough data for this film" message.
 - **Crawl time.** A long crawl at a polite rate takes hours, so it needs to
-  start early (by Nov 21) and be resumable if my laptop sleeps.
+  start early (by Nov 21) and be resumable if my laptop sleeps. *Done:* the
+  crawler is resumable and can add more users on later days.
