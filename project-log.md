@@ -16,7 +16,8 @@
 | November 28th | Post processor phase 1, post processing script that creates co-favorited edges, and fan_count property on film nodes | 1 hour |
 | November 28th | post processor phase 2, search query functionality and initial pass on reccomendation query functionality | 2.5 hours |
 | November 28th | post processor phase 3, seed diagnostics and empty results messages | 1 hour |
+| November 28th | Post processor phase 4, neighborhood queries to return graphs for frontend visualization | 1.5 hours |
 
-Current time total: 24
+Current time total: 25.5
 
 

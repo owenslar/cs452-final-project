@@ -234,4 +234,147 @@ def recommend(driver: Driver, seeds: list[str], alpha: float = 0.5,
     return {"seeds": seed_films, "results": results, "warnings": seed_warnings(seed_films), "reason": reason}
 
 
-# Phase 4: neighborhood, paths
+
+# --- graph view data (Phase 4) ------------------------------------------------
+#
+# neighborhood() returns nodes + edges for Sigma.js/graphology: the seed films,
+# the recommended films, and a sample of anonymous fans linking them. Fans are
+# picked in steps, then all their FAVORITED edges into the shown films are drawn:
+#   1. up to max_fans_per_seed fans of each seed, preferring fans who also
+#      favorite a recommendation (so the picture explains the results)
+#   2. any recommendation still not linked gets one fan who loves it and a seed
+#   3. any still not linked (2-hop results) gets its strongest in-between film,
+#      plus one fan linking seed -> in-between and one linking in-between -> rec
+# Hashed user_ids are only used inside these queries; the response numbers
+# fans fan-1, fan-2, ... fresh each time.
+
+_FANS_OF_SEEDS = """
+UNWIND $seeds AS s
+MATCH (seed:Film {slug: s})<-[:FAVORITED]-(u:User)
+WITH seed, u, COUNT { (u)-[:FAVORITED]->(r:Film) WHERE r.slug IN $recs } AS links
+ORDER BY links DESC, u.user_id
+WITH seed, collect(u.user_id)[..$max_fans] AS fans
+UNWIND fans AS uid
+RETURN DISTINCT uid
+"""
+
+_DIRECT_FAN = """
+UNWIND $missing AS r
+MATCH (rec:Film {slug: r})<-[:FAVORITED]-(u:User)-[:FAVORITED]->(seed:Film)
+WHERE seed.slug IN $seeds
+WITH rec, u ORDER BY u.user_id
+RETURN rec.slug AS rec, head(collect(u.user_id)) AS uid
+"""
+
+_BRIDGE = f"""
+UNWIND $missing AS r
+MATCH (seed:Film)-[c1:CO_FAVORITED]-(mid:Film)-[c2:CO_FAVORITED]-(rec:Film {{slug: r}})
+WHERE seed.slug IN $seeds AND NOT mid.slug IN $seeds
+WITH rec, seed, mid, c1.weight * c2.weight AS strength
+ORDER BY strength DESC, mid.fan_count ASC, mid.slug
+WITH rec, head(collect({{seed: seed, mid: mid}})) AS best
+WITH rec, best.seed AS seed, best.mid AS mid
+CALL (seed, mid) {{
+  MATCH (seed)<-[:FAVORITED]-(u:User)-[:FAVORITED]->(mid)
+  RETURN u.user_id AS u1 ORDER BY u1 LIMIT 1
+}}
+CALL (mid, rec) {{
+  MATCH (mid)<-[:FAVORITED]-(u:User)-[:FAVORITED]->(rec)
+  RETURN u.user_id AS u2 ORDER BY u2 LIMIT 1
+}}
+RETURN rec.slug AS rec, mid {{ {FILM_FIELDS} }} AS mid, u1, u2
+"""
+
+_FAN_EDGES = """
+UNWIND $uids AS uid
+MATCH (u:User {user_id: uid})-[:FAVORITED]->(f:Film)
+WHERE f.slug IN $films
+RETURN uid, collect(f.slug) AS films
+"""
+
+_FILMS = f"""
+MATCH (f:Film) WHERE f.slug IN $slugs
+RETURN f {{ {FILM_FIELDS} }} AS film
+"""
+
+MAX_FANS_PER_SEED = 50
+
+
+def neighborhood(driver: Driver, seeds: list[str], recs: list[str], max_fans_per_seed: int = 15) -> dict:
+    """Graph-view data for seeds + recommended films (normally the slugs recommend() returned).
+
+    Returns:
+      nodes  films: {id: "film:<slug>", kind: "film", role: seed|rec|via, slug, title,
+                     year, poster_path, genres, fan_count}
+             fans:  {id: "fan-<n>", kind: "fan", films: how many shown films they love}
+      edges  {source: "fan-<n>", target: "film:<slug>"}, one per FAVORITED shown
+      paths  {rec_slug: [{seed, through, fans}]} for highlighting why a film was
+             recommended. through is None for 1-hop, else the in-between film's slug;
+             fans are fan node ids (for 2-hop: seed->through fans, then through->rec).
+      fans_hidden  {seed_slug: fans of that seed not drawn}
+    """
+    seed_films = get_seeds(driver, seeds)
+    seed_slugs = [f["slug"] for f in seed_films]
+    if not isinstance(recs, list) or not all(isinstance(r, str) for r in recs):
+        raise InvalidRequest("recs must be a list of film slugs")
+    recs = [r for r in dict.fromkeys(recs) if r not in seed_slugs]
+    if len(recs) > MAX_LIMIT:
+        raise InvalidRequest(f"at most {MAX_LIMIT} recommended films")
+    if not 1 <= max_fans_per_seed <= MAX_FANS_PER_SEED:
+        raise InvalidRequest(f"max_fans_per_seed must be between 1 and {MAX_FANS_PER_SEED}")
+    rec_films = {row["film"]["slug"]: row["film"] for row in read(driver, _FILMS, slugs=recs)}
+    unknown = [r for r in recs if r not in rec_films]
+    if unknown:
+        raise InvalidRequest(f"films not in the graph: {', '.join(unknown)}")
+
+    films = {f["slug"]: {**f, "role": "seed"} for f in seed_films}
+    films.update({slug: {**rec_films[slug], "role": "rec"} for slug in recs})
+    uids = [row["uid"] for row in read(driver, _FANS_OF_SEEDS, seeds=seed_slugs, recs=recs,
+                                        max_fans=max_fans_per_seed)]
+
+    def fan_films(uid_list: list[str]) -> dict[str, set[str]]:
+        rows = read(driver, _FAN_EDGES, uids=uid_list, films=list(films))
+        return {row["uid"]: set(row["films"]) for row in rows}
+
+    linked = fan_films(uids)
+    missing = [r for r in recs if not any(r in fs for fs in linked.values())]
+    if missing:  # step 2: a fan who loves both a seed and the rec
+        for row in read(driver, _DIRECT_FAN, missing=missing, seeds=seed_slugs):
+            if row["uid"] not in uids:
+                uids.append(row["uid"])
+        linked = fan_films(uids)
+        missing = [r for r in recs if not any(r in fs for fs in linked.values())]
+
+    bridges = {}
+    if missing:  # step 3: 2-hop results, via their strongest in-between film
+        for row in read(driver, _BRIDGE, missing=missing, seeds=seed_slugs):
+            mid = row["mid"]
+            films.setdefault(mid["slug"], {**mid, "role": "via"})
+            bridges[row["rec"]] = mid["slug"]
+            for uid in (row["u1"], row["u2"]):
+                if uid not in uids:
+                    uids.append(uid)
+        linked = fan_films(uids)
+
+    fan_id = {uid: f"fan-{i}" for i, uid in enumerate(uids, start=1)}
+    nodes = [{"id": f"film:{slug}", "kind": "film", **film} for slug, film in films.items()]
+    nodes += [{"id": fan_id[uid], "kind": "fan", "films": len(linked.get(uid, ()))} for uid in uids]
+    edges = [{"source": fan_id[uid], "target": f"film:{slug}"}
+             for uid in uids for slug in sorted(linked.get(uid, ()))]
+
+    def fans_with(*slugs: str) -> list[str]:
+        return [fan_id[u] for u in uids if all(s in linked.get(u, ()) for s in slugs)]
+
+    paths = {}
+    for rec in recs:
+        if rec in bridges:
+            mid = bridges[rec]
+            paths[rec] = [{"seed": s, "through": mid, "fans": fans_with(s, mid) + fans_with(mid, rec)}
+                          for s in seed_slugs if fans_with(s, mid)]
+        else:
+            paths[rec] = [{"seed": s, "through": None, "fans": fans_with(s, rec)}
+                          for s in seed_slugs if fans_with(s, rec)]
+
+    shown = {s: len(fans_with(s)) for s in seed_slugs}
+    fans_hidden = {s: films[s]["fan_count"] - shown[s] for s in seed_slugs}
+    return {"nodes": nodes, "edges": edges, "paths": paths, "fans_hidden": fans_hidden}

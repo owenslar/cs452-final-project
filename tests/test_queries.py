@@ -7,7 +7,7 @@ Recommendation tests use the design doc's example (user_a/b/c), loaded as
 import pytest
 from neo4j.exceptions import ClientError
 
-from backend.queries import InvalidRequest, lucene_query, read, recommend, search_films
+from backend.queries import InvalidRequest, lucene_query, neighborhood, read, recommend, search_films
 from ingest.loader import hash_username, load_user
 from ingest.parse import FavoriteFilm
 from ingest.postprocess import co_favorited, components, fan_count
@@ -208,3 +208,69 @@ def test_one_fan_seed_warning(graph):
     seed = {"title": "X", "fan_count": 1, "neighbors": 3, "component_size": 3919}
     assert "one person's taste" in seed_warnings([seed])[0]
     assert seed_warnings([{**seed, "fan_count": 20}]) == []
+
+
+# --- Phase 4: graph view data -------------------------------------------------
+
+def node(graph_data, slug):
+    return next(n for n in graph_data["nodes"] if n["id"] == f"film:{P}{slug}")
+
+
+def fan_links(graph_data):
+    """{fan id: set of film slugs (without prefix)}"""
+    links = {}
+    for e in graph_data["edges"]:
+        links.setdefault(e["source"], set()).add(e["target"][len("film:") + len(P):])
+    return links
+
+
+def test_neighborhood_one_hop(graph):
+    result = recommend(graph, [P + "stalker"], alpha=0)
+    recs = [r["film"]["slug"] for r in result["results"] if r["hops"] == 1]  # Alien (2-hop) tested below
+    g = neighborhood(graph, [P + "stalker"], recs)
+    assert node(g, "stalker")["role"] == "seed"
+    assert {n["role"] for n in g["nodes"] if n["kind"] == "film"} == {"seed", "rec"}
+    # Stalker's fans are user_a and user_b; their favorites among shown films:
+    assert sorted(map(sorted, fan_links(g).values())) == [
+        ["heat", "jeanne-dielman", "paddington-2", "stalker"],
+        ["mulholland-dr", "paddington-2", "ratatouille", "stalker"],
+    ]
+    paddington = g["paths"][P + "paddington-2"]
+    assert len(paddington) == 1 and paddington[0]["through"] is None and len(paddington[0]["fans"]) == 2
+    assert g["fans_hidden"] == {P + "stalker": 0}
+
+
+def test_neighborhood_never_exposes_user_ids(graph):
+    import json
+    recs = [r["film"]["slug"] for r in recommend(graph, [P + "paddington-2"], alpha=0)["results"]]
+    text = json.dumps(neighborhood(graph, [P + "paddington-2"], recs))
+    for user in USERS:
+        assert hash_username(user) not in text and user not in text
+    assert "user_id" not in text
+
+
+def test_neighborhood_prefers_fans_linked_to_recs_and_reports_hidden(graph):
+    # Paddington 2 has 3 fans; only user_c also loves Alien.
+    g = neighborhood(graph, [P + "paddington-2"], [P + "alien"], max_fans_per_seed=1)
+    assert [sorted(v) for v in fan_links(g).values()] == [["alien", "paddington-2"]]
+    assert g["fans_hidden"] == {P + "paddington-2": 2}
+
+
+def test_neighborhood_bridges_two_hop_recs(graph):
+    # Alien -> Stalker is 2 hops; strongest in-between is Paddington 2 (1 x 2).
+    g = neighborhood(graph, [P + "alien"], [P + "stalker"])
+    assert node(g, "paddington-2")["role"] == "via"
+    (path,) = g["paths"][P + "stalker"]
+    assert path["through"] == P + "paddington-2"
+    links = fan_links(g)
+    assert any({"alien", "paddington-2"} <= links[f] for f in path["fans"])
+    assert any({"paddington-2", "stalker"} <= links[f] for f in path["fans"])
+
+
+def test_neighborhood_validation(graph):
+    with pytest.raises(InvalidRequest, match="not in the graph"):
+        neighborhood(graph, [P + "stalker"], [P + "nope"])
+    with pytest.raises(InvalidRequest, match="max_fans_per_seed"):
+        neighborhood(graph, [P + "stalker"], [], max_fans_per_seed=0)
+    g = neighborhood(graph, [P + "stalker"], [P + "stalker"])  # a seed passed as a rec is ignored
+    assert [n["role"] for n in g["nodes"] if n["kind"] == "film"] == ["seed"]

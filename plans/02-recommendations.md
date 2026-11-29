@@ -202,7 +202,7 @@ Functions in `backend/queries.py`:
 - **Note for tuning:** 2-hop scores add up path weights, so they lean popular
   (VisionQuest → Project Hail Mary, La La Land). A higher α pushes back.
 
-## Phase 4: Graph view data (~1 hr)
+## Phase 4: Graph view data (~1 hr) ✅
 
 **`neighborhood(seeds, rec_slugs, max_fans_per_seed=15)`** returns
 `{nodes, edges}` ready for Sigma.js:
@@ -216,6 +216,25 @@ Functions in `backend/queries.py`:
 
 **`paths(seed, rec)`**: the fans connecting one seed to one recommendation,
 for "show path" highlighting.
+
+**Result (Nov 28):**
+- `neighborhood(seeds, recs, max_fans_per_seed=15)` returns
+  `{nodes, edges, paths, fans_hidden}`.
+  - Film nodes: `film:<slug>`, role seed / rec / via. Fan nodes: `fan-1`, …,
+    numbered fresh per response, with no user_ids (a test checks the JSON).
+  - Fans are picked in three steps:
+    1. each seed's fans, preferring ones linked to a recommendation
+    2. one fan for any recommendation still not linked
+    3. 2-hop recommendations get their strongest in-between film (role
+       `via`) plus one fan on each side
+  - Every recommendation ends up with a drawn path.
+- **Changed:** no separate `paths()` query. Fan ids differ between responses,
+  so highlight paths are returned in the same response
+  (`paths[rec] = [{seed, through, fans}]`). The frontend makes one call.
+- Each query takes 1–7 ms. The first call of a new query is slower (~1 s)
+  while Neo4j plans it; the API server pays that once.
+- Typical size: ~20 films, ~20–30 fans, ~50 edges, ~10 KB of JSON.
+- CLI: `--graph` prints a summary and the highlight paths.
 
 ## Phase 5: CLI + hand tuning (~1 hr, needs you)
 
@@ -254,7 +273,7 @@ presentation.
 ## Done when
 - [ ] `ingest.postprocess` runs idempotently. Counts match the table above
 - [ ] `film_titles` full-text index is in `schema.cypher` and the database
-- [ ] `search_films`, `recommend`, `neighborhood` and `paths` exist in
+- [ ] `search_films`, `recommend` and `neighborhood` (with paths) exist in
   `backend/queries.py`, read-only and parameterized
 - [ ] Niche seeds get 2-hop results or a clear reason, never an error
 - [ ] Default α chosen from the hand-tuning session, with examples recorded here

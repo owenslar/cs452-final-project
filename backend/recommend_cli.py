@@ -4,6 +4,7 @@ Usage:
   uv run python -m backend.recommend_cli stalker "paddington 2"        # 1-4 seeds
   uv run python -m backend.recommend_cli stalker --alpha 0 --limit 30
   uv run python -m backend.recommend_cli --search "three colors"
+  uv run python -m backend.recommend_cli stalker --limit 5 --graph    # + graph-view data summary
 
 Each seed can be a film slug or search text; the CLI uses the top search hit
 and prints which film it picked. --alpha is the niche dial: 0 = raw taste
@@ -13,7 +14,7 @@ overlap (popular films win), 1 = fully niche.
 import argparse
 import sys
 
-from backend.queries import InvalidRequest, get_seeds, recommend, search_films
+from backend.queries import InvalidRequest, get_seeds, neighborhood, recommend, search_films
 from ingest.db import get_driver
 
 
@@ -36,6 +37,7 @@ def main() -> None:
     parser.add_argument("--alpha", type=float, default=0.5, help="niche dial, 0-1 (default 0.5)")
     parser.add_argument("--min-shared", type=int, default=1, help="minimum people linking a result to your seeds")
     parser.add_argument("--limit", type=int, default=20)
+    parser.add_argument("--graph", action="store_true", help="also summarize the graph-view data (neighborhood)")
     args = parser.parse_args()
 
     with get_driver() as driver:
@@ -54,6 +56,7 @@ def main() -> None:
             seeds.append(film["slug"])
         try:
             result = recommend(driver, seeds, alpha=args.alpha, min_shared=args.min_shared, limit=args.limit)
+            graph = neighborhood(driver, seeds, [r["film"]["slug"] for r in result["results"]]) if args.graph else None
         except InvalidRequest as e:
             sys.exit(str(e))
 
@@ -76,6 +79,24 @@ def main() -> None:
             paths = "; ".join(f"{t['seed_title']} -> {t['title']} -> this" for t in r["through"])
             print(f"     2 steps: {paths}")
         print(f"     shared genres: {', '.join(r['shared_genres']) or 'none (surprise!)'}")
+    if graph:
+        print_graph(graph)
+
+
+def print_graph(graph: dict) -> None:
+    titles = {n["slug"]: n["title"] for n in graph["nodes"] if n["kind"] == "film"}
+    roles = [n.get("role") for n in graph["nodes"]]
+    print(f"\ngraph view: {roles.count('seed')} seeds, {roles.count('rec')} recs, "
+          f"{roles.count('via')} in-between films, {sum(n['kind'] == 'fan' for n in graph['nodes'])} fans, "
+          f"{len(graph['edges'])} edges")
+    for seed, hidden in graph["fans_hidden"].items():
+        if hidden:
+            print(f"  {titles[seed]}: {hidden} more fans not drawn")
+    for rec, paths in graph["paths"].items():
+        for p in paths:
+            route = f"{titles[p['seed']]} -> {titles[p['through']]} -> " if p["through"] else f"{titles[p['seed']]} -> "
+            print(f"  highlight {route}{titles[rec]}: {', '.join(p['fans'])}")
+
 
 if __name__ == "__main__":
     main()
