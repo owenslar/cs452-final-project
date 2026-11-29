@@ -115,7 +115,7 @@ enrich. Prints counts when done.
   Amigos! ranks first). Build queries that require every word
   (`+three +colors*`).
 
-## Phase 2: Search + v1 + v2 (~2 hrs)
+## Phase 2: Search + v1 + v2 (~2 hrs) ✅
 
 Functions in `backend/queries.py`:
 
@@ -148,6 +148,26 @@ Functions in `backend/queries.py`:
 3. **Input validation in Python:** 1–4 unique seeds that exist in the graph,
    `0 ≤ alpha ≤ 1`, `1 ≤ limit ≤ 50`. Pydantic comes with FastAPI later; plain
    checks are fine for now.
+
+**Result (Nov 28):**
+- `search_films` reduces input to plain words (`normalize()`), drops
+  stopwords, requires every word, and prefix-matches the last one:
+  `"three colors: re"` → `+three +colors +(re re*)`. Lucene syntax can't get
+  through. Ranked by text score, then `fan_count`.
+- `recommend` returns `{seeds, results}`. Each result has `film`, `score`,
+  `niche_score`, `shared_fans`, `via` (people per seed), `shared_genres` and
+  `hops`. Bad input raises `InvalidRequest` (→ 400 in the API).
+- Ties are common, so the order is niche_score, then fewer fans, then TMDB
+  popularity, then title. (A plain alphabetical tiebreak put "A Monster Calls"
+  and "Barbie…" first.)
+- ~10 ms per query once warm.
+- The CLI works now (moved up from Phase 5):
+  `uv run python -m backend.recommend_cli stalker "paddington 2"`
+- **Note for tuning (Phase 5):** a 1-fan film always has niche_score 1 at
+  any α > 0. A film with s shared fans and n total fans beats it only when
+  s > n^α. At α = 0.5 that means 3 shared fans for a 9-fan film, which is rare,
+  so α = 0.5 is already "almost all one-person picks." The useful range is
+  probably 0–0.4.
 
 ## Phase 3: Fallbacks + 2-hop fill (~1 hr)
 

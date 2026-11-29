@@ -14,7 +14,7 @@
 | November 26th | Adjustments to plan doc and design doc after ingest pipeline, added functionality to tmdb enricher for films that don't have matches in tmdb search | 1.5 hours |
 | November 28th | Create and review plan doc for reccomendation post processing and reccomendation phase 0 | 1 hour |
 | November 28th | Post processor phase 1, post processing script that creates co-favorited edges, and fan_count property on film nodes | 1 hour |
-
+| November 28th | post processor phase 2, search query functionality and initial pass on reccomendation query functionality | 2.5 hours |
 
 Current time total: 20.5
 
