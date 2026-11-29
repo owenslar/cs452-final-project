@@ -169,7 +169,7 @@ Functions in `backend/queries.py`:
   so α = 0.5 is already "almost all one-person picks." The useful range is
   probably 0–0.4.
 
-## Phase 3: Fallbacks + 2-hop fill (~1 hr)
+## Phase 3: Fallbacks + 2-hop fill (~1 hr) ✅
 
 1. **Seed diagnostics:** for each seed return `fan_count`, its number of
    `CO_FAVORITED` neighbors and `component_size`. The CLI and UI use this to
@@ -181,6 +181,26 @@ Functions in `backend/queries.py`:
    taste.
 3. **Nothing reachable** (an isolated film or a tiny island): return an empty
    list plus a `reason`. Never an error.
+
+**Result (Nov 28):**
+- `recommend` now returns `{seeds, results, warnings, reason}`.
+  - Seeds carry `neighbors` and `component_size`.
+  - `warnings` are ready-to-show sentences: no other favorites / small cut-off
+    group / only 1 fan.
+  - `reason` is set only when `results` is empty. Valid seeds never raise.
+- 2-hop fill: when 1-hop gives fewer than `limit`, top up with films two
+  `CO_FAVORITED` steps out that aren't directly linked to any seed. They always
+  rank after 1-hop results and are labelled `hops: 2`, with `through` = the
+  in-between films (strongest path first).
+- Each seed only walks its 30 strongest neighbors, which took the worst case
+  (4 popular seeds forced into 2-hop) from ~2 s to ~240 ms. A typical niche
+  seed takes ~25 ms.
+- Real examples:
+  - VisionQuest (1 fan) → 3 one-hop picks + 47 two-hop
+  - At Sea (a 4-film island) → its 3 island-mates plus a "small group" note
+  - Skin Flick (no links) → empty list with a reason
+- **Note for tuning:** 2-hop scores add up path weights, so they lean popular
+  (VisionQuest → Project Hail Mary, La La Land). A higher α pushes back.
 
 ## Phase 4: Graph view data (~1 hr)
 

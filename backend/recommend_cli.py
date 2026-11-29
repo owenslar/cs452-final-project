@@ -57,16 +57,25 @@ def main() -> None:
         except InvalidRequest as e:
             sys.exit(str(e))
 
-    print(f"\nalpha {args.alpha}: {len(result['results'])} recommendations\n")
+    for warning in result["warnings"]:
+        print(f"note: {warning}")
+    if result["reason"]:
+        print(f"\n{result['reason']}")
+        return
+    one_hop = sum(r["hops"] == 1 for r in result["results"])
+    print(f"\nalpha {args.alpha}: {len(result['results'])} recommendations "
+          f"({one_hop} share a fan with your seeds, {len(result['results']) - one_hop} are one step further)\n")
     for r in result["results"]:
         film = r["film"]
-        via = ", ".join(f"{v['people']} who love{'s' if v['people'] == 1 else ''} {v['title']}" for v in r["via"])
-        genres = ", ".join(r["shared_genres"]) or "none (surprise!)"
         print(f"{r['rank']:>3}. {label(film)}  [{film['fan_count']} fans, score {r['score']}]")
-        total = f" ({r['shared_fans']} people in all)" if len(r["via"]) > 1 else ""
-        print(f"     {via}{total}")
-        print(f"     shared genres: {genres}")
-
+        if r["hops"] == 1:
+            via = ", ".join(f"{v['people']} who love{'s' if v['people'] == 1 else ''} {v['title']}" for v in r["via"])
+            total = f" ({r['shared_fans']} people in all)" if len(r["via"]) > 1 else ""
+            print(f"     {via}{total}")
+        else:
+            paths = "; ".join(f"{t['seed_title']} -> {t['title']} -> this" for t in r["through"])
+            print(f"     2 steps: {paths}")
+        print(f"     shared genres: {', '.join(r['shared_genres']) or 'none (surprise!)'}")
 
 if __name__ == "__main__":
     main()

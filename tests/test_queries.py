@@ -10,17 +10,20 @@ from neo4j.exceptions import ClientError
 from backend.queries import InvalidRequest, lucene_query, read, recommend, search_films
 from ingest.loader import hash_username, load_user
 from ingest.parse import FavoriteFilm
-from ingest.postprocess import fan_count
+from ingest.postprocess import co_favorited, components, fan_count
 
 P = "zz-test-q-"
 TITLES = {"stalker": "Zzqtest Stalker", "paddington-2": "Zzqtest Paddington 2", "jeanne-dielman": "Zzqtest Jeanne Dielman",
           "heat": "Zzqtest Heat", "mulholland-dr": "Zzqtest Mulholland Dr.", "ratatouille": "Zzqtest Ratatouille",
-          "alien": "Zzqtest Alien"}
+          "alien": "Zzqtest Alien", "loner": "Zzqtest Loner", "island-1": "Zzqtest Island One",
+          "island-2": "Zzqtest Island Two"}
 GENRES = {"stalker": ["Science Fiction", "Drama"], "alien": ["Science Fiction", "Horror"], "heat": ["Crime"]}
 USERS = {
     "zz-test-q-user-a": ["stalker", "paddington-2", "jeanne-dielman", "heat"],
     "zz-test-q-user-b": ["stalker", "paddington-2", "mulholland-dr", "ratatouille"],
     "zz-test-q-user-c": ["heat", "ratatouille", "paddington-2", "alien"],
+    "zz-test-q-user-d": ["loner"],                    # only favorite -> no CO_FAVORITED edges
+    "zz-test-q-user-e": ["island-1", "island-2"],     # 2-film group cut off from the rest
 }
 
 
@@ -47,6 +50,8 @@ def graph(driver):
     for s, genres in GENRES.items():
         driver.execute_query("MATCH (f:Film {slug: $s}) SET f.genres = $g", s=P + s, g=genres)
     fan_count(driver, P)
+    co_favorited(driver, P)
+    components(driver, P)
     yield driver
     driver.execute_query(cleanup, ids=ids, p=P)
 
@@ -151,3 +156,55 @@ def test_invalid_requests(graph, kwargs, message):
 def test_duplicate_seeds_are_merged(graph):
     result = recommend(graph, [P + "stalker", P + "stalker"], alpha=0)
     assert [s["slug"] for s in result["seeds"]] == [P + "stalker"]
+
+
+# --- Phase 3: diagnostics, 2-hop fill, empty results ----------------------------
+
+def test_seed_diagnostics(graph):
+    seeds = {s["slug"][len(P):]: s for s in recommend(graph, [P + "stalker", P + "loner", P + "island-1"])["seeds"]}
+    assert (seeds["stalker"]["neighbors"], seeds["stalker"]["component_size"]) == (5, 7)
+    assert (seeds["loner"]["neighbors"], seeds["loner"]["component_size"]) == (0, 1)
+    assert (seeds["island-1"]["neighbors"], seeds["island-1"]["component_size"]) == (1, 2)
+
+
+def test_two_hop_fill_after_one_hop(graph):
+    # Alien's only fan (user_c) also loves heat, ratatouille, paddington-2 (1 hop).
+    # Stalker, Jeanne Dielman, Mulholland Dr. are one more step out (2 hops).
+    result = recommend(graph, [P + "alien"], alpha=0, limit=10)
+    hops = [(r["film"]["slug"][len(P):], r["hops"]) for r in result["results"]]
+    assert [h for _, h in hops] == [1, 1, 1, 2, 2, 2]
+    assert {s for s, h in hops if h == 2} == {"stalker", "jeanne-dielman", "mulholland-dr"}
+    stalker = result["results"][3]
+    # Paths alien-heat-stalker (1x1), alien-paddington-stalker (1x2), alien-ratatouille-stalker (1x1).
+    assert (stalker["film"]["slug"], stalker["score"]) == (P + "stalker", 4)
+    assert stalker["through"][0]["slug"] == P + "paddington-2"  # strongest path first
+    assert stalker["through"][0]["seed_title"] == "Zzqtest Alien"
+    assert (stalker["shared_fans"], stalker["via"]) == (0, [])
+    assert [r["rank"] for r in result["results"]] == [1, 2, 3, 4, 5, 6]
+
+
+def test_no_two_hop_when_one_hop_fills_limit(graph):
+    result = recommend(graph, [P + "alien"], alpha=0, limit=3)
+    assert [r["hops"] for r in result["results"]] == [1, 1, 1]
+
+
+def test_isolated_seed_gives_reason_not_error(graph):
+    result = recommend(graph, [P + "loner"])
+    assert result["results"] == []
+    assert "nothing to recommend" in result["reason"]
+    assert "can't lead to other films" in result["warnings"][0]
+
+
+def test_small_group_warning(graph):
+    result = recommend(graph, [P + "island-1"])
+    assert [r["film"]["slug"] for r in result["results"]] == [P + "island-2"]
+    assert result["reason"] is None
+    assert "small group of 2 films" in result["warnings"][0]
+
+
+def test_one_fan_seed_warning(graph):
+    # Every test film is in a small group, so check the one-fan wording directly.
+    from backend.queries import seed_warnings
+    seed = {"title": "X", "fan_count": 1, "neighbors": 3, "component_size": 3919}
+    assert "one person's taste" in seed_warnings([seed])[0]
+    assert seed_warnings([{**seed, "fan_count": 20}]) == []
