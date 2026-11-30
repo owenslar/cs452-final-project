@@ -236,7 +236,7 @@ for "show path" highlighting.
 - Typical size: ~20 films, ~20–30 fans, ~50 edges, ~10 KB of JSON.
 - CLI: `--graph` prints a summary and the highlight paths.
 
-## Phase 5: CLI + hand tuning (~1 hr, needs you)
+## Phase 5: CLI + hand tuning (~1 hr, needs you) ✅
 
 ```
 uv run python -m backend.recommend_cli "stalker" "paddington 2" --alpha 0.5
@@ -252,6 +252,49 @@ uv run python -m backend.recommend_cli --search "three colors"
 and choose the default that gives "surprising but believable." Record the
 choice and a few example outputs in this plan, as material for the
 presentation.
+
+**Result (Nov 30 tuning session):**
+- Seeds tried:
+  - *La La Land* (146 fans)
+  - *Whiplash* (84)
+  - *Napoleon Dynamite* (13)
+  - *The Sasquatch Gang* (3)
+  - *The History of Concrete* (1)
+  - two pairs of the above
+- **Finding:** `score / fan_count^α` acted like a switch, not a dial. A film
+  whose only fan loves your seed scores 1 at every α > 0, so:
+  - popular seeds didn't change from α = 0 to 0.3, then became all one-fan
+    picks at 0.5
+  - niche seeds already flipped at 0.2
+- **Decision:** smooth it to `score / (fan_count + 5)^α`. The dial now moves
+  gradually. For *La La Land*:
+  - α = 0: canon (*The Social Network*, *Interstellar*)
+  - α = 0.5: *Gladiator*, *Blade Runner 2049*
+  - α = 0.75: *When Marnie Was There*, *John Wick*, *Marty Supreme*
+  - α = 1: mostly one-fan picks
+- **Default α = 0.75** ("weird but backed"). `DEFAULT_ALPHA` and
+  `NICHE_SMOOTHING` are in `backend/queries.py`.
+- Niche seeds (Napoleon Dynamite, Sasquatch Gang) barely change with α, since
+  they only have 8–36 candidates. That's expected.
+- Known quirk: in a mixed pair, the seed with more one-fan neighbors can take
+  over the whole list (Napoleon Dynamite + Sasquatch Gang = Napoleon's list).
+  A possible later fix is to interleave results per seed.
+
+Examples at the default (α = 0.75), for the presentation:
+
+| Seeds | Top 6 |
+| :--- | :--- |
+| *La La Land* | *The Social Network* (52 fans), *When Marnie Was There* (5), *John Wick* (6), *Gladiator* (15), *Call Me by Your Name* (46), *Marty Supreme* (17) |
+| *Whiplash* | *Prisoners* (35), *I Saw the Devil* (6), *Oldboy* (24), *Dune: Part Two* (83), *Apocalypto* (1), *Wonka* (1) |
+| *Napoleon Dynamite* | *The Big Short* (1), *That Night* (1), *Which Way Is The Front Line From Here?* (1), *School's Out!* (1), *The Fugitive* (2), *Jarhead* (2) |
+| *The Sasquatch Gang* | *Bo Burnham: Inside* (4), *Four Lions* (5), *A Real Pain* (6), *Sound of Metal* (12), *Dune: Part Two* (83), *About Time* (35) |
+| *The History of Concrete* | *Ghost World* (7), *Inside Llewyn Davis* (12), *The Holdovers* (30), then 2-step: *Real Steel*, *Tomorrowland*, *Pavane* |
+| *La La Land* + *Whiplash* | *Apocalypto* (1), *Rocky III* (1), *Central Station* (4), *Romeo + Juliet* (9), *Cold War* (7), *Oldboy* (24) |
+
+The *La La Land* + *Whiplash* result is the best demo: *Apocalypto* and
+*Rocky III* are each the favorite of one person who loves **both** seeds
+(overlap² = 4 points). That's the "someone who loves your films also loves
+this weird thing" idea working as designed.
 
 ## Phase 6: Tests (alongside each phase)
 
@@ -271,13 +314,13 @@ presentation.
 ---
 
 ## Done when
-- [ ] `ingest.postprocess` runs idempotently. Counts match the table above
-- [ ] `film_titles` full-text index is in `schema.cypher` and the database
-- [ ] `search_films`, `recommend` and `neighborhood` (with paths) exist in
+- [x] `ingest.postprocess` runs idempotently. Counts match the table above
+- [x] `film_titles` full-text index is in `schema.cypher` and the database
+- [x] `search_films`, `recommend` and `neighborhood` (with paths) exist in
   `backend/queries.py`, read-only and parameterized
-- [ ] Niche seeds get 2-hop results or a clear reason, never an error
-- [ ] Default α chosen from the hand-tuning session, with examples recorded here
-- [ ] Tests pass
+- [x] Niche seeds get 2-hop results or a clear reason, never an error
+- [x] Default α chosen from the hand-tuning session, with examples recorded here
+- [x] Tests pass (100)
 - [ ] Project log updated
 
 ## Risks

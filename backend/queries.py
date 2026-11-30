@@ -18,6 +18,8 @@ from ingest.match import normalize
 
 MAX_SEEDS = 4
 MAX_LIMIT = 50
+DEFAULT_ALPHA = 0.75     # niche dial default, chosen in the Nov 30 tuning session
+NICHE_SMOOTHING = 5      # k in score / (fan_count + k)^alpha
 
 # Words the full-text analyzer drops. A required clause on one would match nothing.
 _STOPWORDS = set("a an and are as at be but by for if in into is it no not of on or such "
@@ -89,7 +91,12 @@ TWO_HOP_MAX_MIDS = 30     # in-between films walked per seed in the 2-hop fill
 # v1: everyone who favorited a seed; overlap = how many seeds they share with you.
 #     Each of their other favorites earns overlap^2 points, so one person who
 #     shares two of your seeds counts more than two people who each share one.
-# v2: niche_score = score / fan_count^alpha (alpha 0 = raw v1, 1 = fully niche).
+# v2: niche_score = score / (fan_count + k)^alpha, k = NICHE_SMOOTHING.
+#     alpha 0 = raw v1 (canon wins), 1 = fully niche (mostly one-person picks).
+#     Without k, a film whose only fan loves your seed scores 1 ("100% of its
+#     fans") at every alpha > 0, so the dial acted like a switch that flipped
+#     at a different alpha for every seed. k makes 1-of-1 "promising, not
+#     certain", and the dial moves gradually from 0 to 1.
 # hits keeps, per fan, which seeds they share, so each result can say why.
 _RECOMMEND = f"""
 MATCH (seed:Film)<-[:FAVORITED]-(u:User)
@@ -100,7 +107,7 @@ WHERE NOT rec.slug IN $seeds
 WITH rec, sum(size(hit) * size(hit)) AS score, count(u) AS shared_fans, collect(hit) AS hits
 WHERE shared_fans >= $min_shared
 WITH rec, score, shared_fans, hits,
-     toFloat(score) / (toFloat(coalesce(rec.fan_count, 1)) ^ $alpha) AS niche_score
+     toFloat(score) / ((toFloat(coalesce(rec.fan_count, 1)) + $k) ^ $alpha) AS niche_score
 // Ties are common (most films have 1 fan). Break them by fewer fans, then the
 // better-known film (TMDB popularity), so ties aren't decided alphabetically.
 ORDER BY niche_score DESC, rec.fan_count ASC, coalesce(rec.tmdb_popularity, -1) DESC, rec.title ASC
@@ -144,7 +151,7 @@ ORDER BY strength DESC, mid.fan_count ASC
 WITH rec, sum(strength) AS score,
      collect({{seed: seed.slug, slug: mid.slug, title: mid.title}})[..$paths_shown] AS through
 WITH rec, score, through,
-     toFloat(score) / (toFloat(coalesce(rec.fan_count, 1)) ^ $alpha) AS niche_score
+     toFloat(score) / ((toFloat(coalesce(rec.fan_count, 1)) + $k) ^ $alpha) AS niche_score
 ORDER BY niche_score DESC, rec.fan_count ASC, coalesce(rec.tmdb_popularity, -1) DESC, rec.title ASC
 LIMIT $limit
 RETURN rec {{ {FILM_FIELDS} }} AS film, score, niche_score, through
@@ -167,7 +174,7 @@ def seed_warnings(seed_films: list[dict]) -> list[str]:
     return warnings
 
 
-def recommend(driver: Driver, seeds: list[str], alpha: float = 0.5,
+def recommend(driver: Driver, seeds: list[str], alpha: float = DEFAULT_ALPHA,
               min_shared: int = 1, limit: int = 20) -> dict:
     """Ranked recommendations for 1-4 seed films, each with an explanation.
 
@@ -181,7 +188,7 @@ def recommend(driver: Driver, seeds: list[str], alpha: float = 0.5,
       film          slug, title, year, poster_path, genres, fan_count
       hops          1 = shares a fan with a seed; 2 = one film further out
       score         1-hop: v1 taste-overlap score; 2-hop: sum of path weights
-      niche_score   score / fan_count^alpha (what results are ranked by, within each hop)
+      niche_score   score / (fan_count + 5)^alpha (what results are ranked by, within each hop)
       shared_fans   1-hop: people linking it to your seeds (2-hop: 0)
       via           1-hop: [{slug, title, people}] people per seed, e.g. 4 who love Stalker
       through       2-hop: [{seed, slug, title}] the in-between films, strongest first
@@ -203,7 +210,8 @@ def recommend(driver: Driver, seeds: list[str], alpha: float = 0.5,
         return sorted(seed_genres & set(film["genres"] or []))
 
     results = []
-    for row in read(driver, _RECOMMEND, seeds=slugs, alpha=float(alpha), min_shared=min_shared, limit=limit):
+    for row in read(driver, _RECOMMEND, seeds=slugs, alpha=float(alpha), k=NICHE_SMOOTHING,
+                    min_shared=min_shared, limit=limit):
         per_seed = Counter(slug for hit in row["hits"] for slug in hit)
         results.append({
             "film": row["film"], "hops": 1, "score": row["score"],
@@ -213,7 +221,7 @@ def recommend(driver: Driver, seeds: list[str], alpha: float = 0.5,
         })
 
     if len(results) < limit:
-        for row in read(driver, _TWO_HOP, seeds=slugs, alpha=float(alpha), limit=limit - len(results),
+        for row in read(driver, _TWO_HOP, seeds=slugs, alpha=float(alpha), k=NICHE_SMOOTHING, limit=limit - len(results),
                         paths_shown=TWO_HOP_PATHS_SHOWN, max_mids=TWO_HOP_MAX_MIDS):
             results.append({
                 "film": row["film"], "hops": 2, "score": row["score"],

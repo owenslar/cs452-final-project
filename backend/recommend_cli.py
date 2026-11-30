@@ -14,7 +14,7 @@ overlap (popular films win), 1 = fully niche.
 import argparse
 import sys
 
-from backend.queries import InvalidRequest, get_seeds, neighborhood, recommend, search_films
+from backend.queries import DEFAULT_ALPHA, InvalidRequest, get_seeds, neighborhood, recommend, search_films
 from ingest.db import get_driver
 
 
@@ -34,7 +34,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("seeds", nargs="*", help="1-4 film slugs or titles")
     parser.add_argument("--search", help="just search film titles")
-    parser.add_argument("--alpha", type=float, default=0.5, help="niche dial, 0-1 (default 0.5)")
+    parser.add_argument("--alpha", type=float, default=DEFAULT_ALPHA, help=f"niche dial, 0-1 (default {DEFAULT_ALPHA})")
     parser.add_argument("--min-shared", type=int, default=1, help="minimum people linking a result to your seeds")
     parser.add_argument("--limit", type=int, default=20)
     parser.add_argument("--graph", action="store_true", help="also summarize the graph-view data (neighborhood)")

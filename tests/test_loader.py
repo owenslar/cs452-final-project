@@ -19,7 +19,7 @@ def driver():
         from ingest.db import get_driver
 
         drv = get_driver()
-    except Exception as exc:
+    except (Exception, SystemExit) as exc:  # SystemExit: ingest.db.Neo4jNotRunning
         pytest.skip(f"Neo4j not reachable: {exc}")
     cleanup = "MATCH (n) WHERE n.user_id = $uid OR n.slug STARTS WITH 'zz-test-' DETACH DELETE n"
     drv.execute_query(cleanup, uid=hash_username(USER))

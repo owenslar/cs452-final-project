@@ -277,7 +277,9 @@ TMDB directly.
    ```
 2. **Niche adjustment (v2).** Raw counts always surface *The Godfather*,
    *Parasite*, etc., because everyone favorites them. Divide by popularity:
-   `final = score / fan_count^α`, where α (0–1) is the "niche dial."
+   `final = score / (fan_count + 5)^α`, where α (0–1) is the "niche dial."
+   The +5 keeps a film with a single fan from automatically winning, so the
+   dial moves gradually (chosen in tuning on Nov 30; default α = 0.75).
    Lift or PMI work the same way: how much *more* likely this film is among
    fans of your seeds than among everyone.
 3. **Multi-hop / serendipity (v3).** Personalized PageRank or random walks with

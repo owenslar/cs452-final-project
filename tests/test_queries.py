@@ -33,7 +33,7 @@ def driver():
         from ingest.db import get_driver
 
         drv = get_driver()
-    except Exception as exc:
+    except (Exception, SystemExit) as exc:  # SystemExit: ingest.db.Neo4jNotRunning
         pytest.skip(f"Neo4j not reachable: {exc}")
     yield drv
     drv.execute_query("MATCH (n:Film) WHERE n.slug STARTS WITH 'zz-test-' DETACH DELETE n")
@@ -115,10 +115,22 @@ def test_overlap_squared_rewards_people_who_share_two_seeds(graph):
     assert scores == {"paddington-2": 6, "jeanne-dielman": 4, "ratatouille": 2, "mulholland-dr": 1, "alien": 1}
 
 
-def test_alpha_reorders_toward_niche(graph):
-    seeds = [P + "stalker", P + "heat"]
-    assert titles(recommend(graph, seeds, alpha=0))[0] == "paddington-2"     # 6 points, 3 fans
-    assert titles(recommend(graph, seeds, alpha=1))[0] == "jeanne-dielman"   # 4/1 beats 6/3
+def test_niche_score_formula(graph):
+    # niche_score = score / (fan_count + 5)^alpha
+    by_slug = lambda a: {r["film"]["slug"][len(P):]: r["niche_score"]
+                         for r in recommend(graph, [P + "stalker", P + "heat"], alpha=a)["results"]}
+    assert by_slug(0)["paddington-2"] == 6                        # alpha 0 = raw v1 score
+    assert by_slug(1)["paddington-2"] == round(6 / (3 + 5), 4)    # 6 points, 3 fans
+    assert by_slug(1)["jeanne-dielman"] == round(4 / (1 + 5), 4)  # 4 points, 1 fan
+    assert by_slug(0.5)["jeanne-dielman"] == round(4 / 6 ** 0.5, 4)
+
+
+def test_alpha_pushes_popular_films_down(graph):
+    # Paddington 2 (3 fans) vs Ratatouille (2 fans): the gap in niche_score shrinks as alpha rises.
+    def ratio(a):
+        s = {r["film"]["slug"][len(P):]: r["niche_score"] for r in recommend(graph, [P + "stalker", P + "heat"], alpha=a)["results"]}
+        return s["paddington-2"] / s["ratatouille"]
+    assert ratio(0) > ratio(0.5) > ratio(1)
 
 
 def test_via_counts_people_per_seed(graph):
