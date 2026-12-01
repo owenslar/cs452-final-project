@@ -10,13 +10,23 @@ class Neo4jNotRunning(SystemExit):
     """Raised (as a clean exit, no traceback) when Neo4j can't be reached."""
 
 
-def get_driver() -> Driver:
+def get_driver(verify: bool = True, retry_seconds: float = 30.0) -> Driver:
+    """Connect to Neo4j.
+
+    verify=False skips the startup check (the API uses this so it can start before
+    Neo4j does; the driver connects on first use). retry_seconds is how long a failed
+    query keeps retrying (the driver default, 30 s, suits scripts; the API uses less
+    so a down database becomes a quick 503).
+    """
     driver = GraphDatabase.driver(
         config.NEO4J_URI,
         auth=(config.NEO4J_USER, config.NEO4J_PASSWORD),
+        max_transaction_retry_time=retry_seconds,
         # Hide "property key does not exist" warnings, expected before a property is first written.
         notifications_disabled_classifications=["UNRECOGNIZED"],
     )
+    if not verify:
+        return driver
     try:
         driver.verify_connectivity()
     except ServiceUnavailable:

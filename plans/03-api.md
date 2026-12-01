@@ -53,7 +53,7 @@ uv run uvicorn backend.app:app --host 127.0.0.1 --port 8000 --reload
 (an app that serves `/docs`) and `backend/schemas.py` are stubs. The shared
 test graph moved to `tests/conftest.py`; all 100 existing tests still pass.
 
-## Phase 1: App skeleton (~45 min)
+## Phase 1: App skeleton (~45 min) ✅
 
 1. **Lifespan:**
    - At startup, open one Neo4j driver (`ingest.db.get_driver`) and share it
@@ -76,6 +76,29 @@ test graph moved to `tests/conftest.py`; all 100 existing tests still pass.
 **Check:**
 - `curl localhost:8000/health` → `{"status": "ok", "films": 4129}`.
 - With Docker stopped, `/health` returns 503, not a crash.
+
+**Done (Nov 30):**
+- `create_app(driver_factory, warm)` builds the app, so tests can pass in a
+  fake driver.
+- Startup: one shared driver, then `warm_up()` runs every query on a
+  popular film and a niche film. ~0.1 s when Neo4j's plans are already
+  cached; it saves the ~1 s first-call cost otherwise.
+- **Changed:** if Neo4j is down at startup, the API **starts anyway**
+  (logging a warning) instead of exiting with a traceback. `/health` returns 503
+  with a "docker compose start" hint, and the driver connects on its own once
+  Neo4j is up.
+- The API's driver retries failed queries for 3 s (`API_RETRY_SECONDS`), not
+  the driver's default 30 s, so a down database gives a 503 in ~3 s.
+  `get_driver(verify, retry_seconds)` in `ingest/db.py` supports both cases.
+- Error handlers:
+  - `InvalidRequest` → 400
+  - `ServiceUnavailable` / `SessionExpired` → 503
+  - anything else → 500 `{"detail": "Internal server error"}` (traceback only
+    in the server log)
+- `GET /health` → `{"status": "ok", "films": 4129}`. `GET /meta` → default
+  α 0.75, limits, poster base URL, TMDB attribution.
+- `tests/test_api.py`: 8 tests. Error paths use fake drivers, so they run
+  without Neo4j.
 
 ## Phase 2: Schemas + endpoints (~1.5 hrs)
 
