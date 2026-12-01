@@ -185,7 +185,7 @@ results match the CLI.
   layer), so the browser reports it as a CORS error. Check the API terminal
   for the real error.
 
-## Phase 4: Tests (~1 hr)
+## Phase 4: Tests (~1 hr) ✅
 
 `tests/test_api.py` uses FastAPI's `TestClient` (no server process needed)
 against the same `zz-test-` graph as plan 02, via the shared `conftest.py`
@@ -208,6 +208,22 @@ fixtures. Skipped if Neo4j is down.
   - no `user_id` in any response
   - database counts unchanged
 
+**Done (Dec 1):**
+- Most of the list was already written during Phases 1–3. Checking it against
+  the plan found gaps, now covered:
+  - `SessionExpired` → 503
+  - warm-up with no post-processed data skips cleanly
+  - unknown rec in `/graph/neighborhood` → 400
+  - an over-long slug in the path → 422
+  - null genres → `[]`
+  - duplicate or space-padded seeds are merged
+  - 12 parallel requests on the shared driver all return 200
+- Fixed the `StarletteDeprecationWarning` by adding `httpx2` as a **dev**
+  dependency. That's what `starlette.testclient` now uses (it's the httpx
+  successor, by the same author). The scraper and TMDB client still use
+  `httpx`.
+- Totals: 131 tests (31 API), no warnings, ~12 s.
+
 ## Phase 5: Manual check + docs (~30 min)
 
 - Walk through the demo flow with `curl` or `/docs`:
@@ -227,9 +243,9 @@ fixtures. Skipped if Neo4j is down.
 - [ ] `uv run uvicorn backend.app:app --host 127.0.0.1 --port 8000` starts
   and warms up. `/health` is OK
 - [ ] All six endpoints work from `/docs` and match the CLI's results
-- [ ] Errors map to 400 / 422 / 503 / 500 with no stack traces
-- [ ] CORS allows only the Vite dev server. Server bound to localhost
-- [ ] API tests pass, including read-only and no-user_id checks
+- [x] Errors map to 400 / 422 / 503 / 500 with no stack traces
+- [x] CORS allows only the Vite dev server. Server bound to localhost
+- [x] API tests pass, including read-only and no-user_id checks
 - [ ] Project log updated
 
 ## Risks

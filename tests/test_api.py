@@ -226,3 +226,51 @@ def test_no_user_identity_in_any_response(graph, api):
         assert "user_id" not in text
         for user in USERS:
             assert user not in text and hash_username(user) not in text
+
+
+# --- Phase 4: gaps found when checking the plan's test list ----------------------------
+
+def test_session_expired_is_also_503():
+    from neo4j.exceptions import SessionExpired
+    with client_with(FakeDriver(SessionExpired("connection dropped"))) as client:
+        assert client.get("/health").status_code == 503
+
+
+def test_warm_up_skips_when_data_not_post_processed():
+    from backend.app import warm_up
+
+    class EmptyDriver(FakeDriver):
+        def execute_query(self, *args, **kwargs):
+            return [], None, None  # no films with fan_count yet
+
+    assert warm_up(EmptyDriver(RuntimeError("unused"))) == 0.0
+
+
+def test_neighborhood_unknown_rec_is_400(api):
+    response = api.post("/graph/neighborhood", json={"seeds": [P + "stalker"], "recs": [P + "nope"]})
+    assert response.status_code == 400 and "not in the graph" in response.json()["detail"]
+
+
+def test_film_slug_too_long_is_422(api):
+    assert api.get("/films/" + "x" * 201).status_code == 422
+
+
+def test_missing_genres_come_back_as_empty_list(api):
+    # Test films without GENRES in conftest have genres = null in Neo4j.
+    film = api.get(f"/films/{P}paddington-2").json()
+    assert film["genres"] == []
+    results = api.post("/recommend", json={"seeds": [P + "stalker"], "alpha": 0}).json()["results"]
+    assert all(isinstance(r["film"]["genres"], list) for r in results)
+
+
+def test_duplicate_and_padded_seeds_are_cleaned(api):
+    body = api.post("/recommend", json={"seeds": [P + "stalker", f"  {P}stalker "], "alpha": 0}).json()
+    assert [s["slug"] for s in body["seeds"]] == [P + "stalker"]
+
+
+def test_concurrent_requests_share_one_driver(api):
+    from concurrent.futures import ThreadPoolExecutor
+    seeds = [[P + "stalker"], [P + "alien"], [P + "heat"], [P + "island-1"]] * 3
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        statuses = list(pool.map(lambda s: api.post("/recommend", json={"seeds": s}).status_code, seeds))
+    assert statuses == [200] * len(seeds)

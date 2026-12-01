@@ -22,8 +22,9 @@
 | November 30th | Api phase 1, backend skeleton, health check and metadata endpoint working | 1 hour |
 | December 1st | Api phase 2, search, films, recommend, and neighborhood endpoints wired to use existing queries | 1 hour |
 | December 1st | Api phase 3, security hardening | 0.5 hours |
+| December 1st | Api phase 4, ensure good coverage for tests | 0.25 hours |
 
 
-Current time total: 29.5
+Current time total: 29.75
 
 
