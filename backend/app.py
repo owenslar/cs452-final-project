@@ -1,6 +1,7 @@
 """Four Degrees API: a thin, read-only HTTP layer over backend.queries.
 
 Run (localhost only):
+  uv run python -m backend                # same as the line below, host fixed to 127.0.0.1
   uv run uvicorn backend.app:app --host 127.0.0.1 --port 8000 --reload
 Then open http://localhost:8000/docs for interactive docs.
 
@@ -15,6 +16,7 @@ from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from neo4j import Driver
 from neo4j.exceptions import ServiceUnavailable, SessionExpired
@@ -27,6 +29,10 @@ from ingest.db import Neo4jNotRunning, get_driver
 log = logging.getLogger("uvicorn.error")  # shows up in uvicorn's console output
 
 POSTER_BASE_URL = "https://image.tmdb.org/t/p/w342"
+# Only the Vite dev server may call the API from a browser. Other sites the user
+# visits can't read responses (no CORS headers for them), and no cookies or auth
+# are involved, so there's nothing to steal anyway; this just keeps it tight.
+ALLOWED_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
 TMDB_ATTRIBUTION = "This product uses the TMDB API but is not endorsed or certified by TMDB."
 
 
@@ -86,6 +92,14 @@ def create_app(driver_factory: Callable[[], Driver] = api_driver, warm: bool = T
         summary="Movie recommendations from other people's top 4. Read-only, local only.",
         lifespan=lifespan,
         responses={503: {"model": ErrorBody, "description": "Database unavailable"}},
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=ALLOWED_ORIGINS,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type"],
+        allow_credentials=False,
     )
 
     # --- errors: readable messages, never a stack trace -------------------------

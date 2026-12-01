@@ -21,8 +21,9 @@
 | November 30th | Api phase 0, setup and install fastapi | 0.5 hours |
 | November 30th | Api phase 1, backend skeleton, health check and metadata endpoint working | 1 hour |
 | December 1st | Api phase 2, search, films, recommend, and neighborhood endpoints wired to use existing queries | 1 hour |
+| December 1st | Api phase 3, security hardening | 0.5 hours |
 
 
-Current time total: 29
+Current time total: 29.5
 
 

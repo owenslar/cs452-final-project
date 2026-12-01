@@ -46,7 +46,7 @@ tests/
 ```
 Run it with:
 ```
-uv run uvicorn backend.app:app --host 127.0.0.1 --port 8000 --reload
+uv run python -m backend          # localhost only, auto-reload
 ```
 
 **Done (Nov 30):** fastapi 0.165 and uvicorn 0.55 added. `backend/app.py`
@@ -152,7 +152,7 @@ results match the CLI.
 - Errors: bad input → 422 with a readable message; an unknown seed → 400.
 - 13 new API tests (121 total).
 
-## Phase 3: Security and local-only hardening (~30 min)
+## Phase 3: Security and local-only hardening (~30 min) ✅
 
 - **Bound to `127.0.0.1` only** (the uvicorn `--host`), like the Neo4j ports.
 - **CORS:** allow only the Vite dev server (`http://localhost:5173` and
@@ -169,6 +169,21 @@ results match the CLI.
 - **Request size:** with the Pydantic bounds, the largest possible request
   is 4 seeds + 50 recs + 50 fans per seed, which takes well under 100 ms
   (measured in plan 02).
+
+**Done (Dec 1):**
+- CORS allows only `http://localhost:5173` and `http://127.0.0.1:5173`,
+  methods GET/POST, header Content-Type, no credentials. Other origins get no
+  CORS headers, and their preflight is rejected (400).
+- `uv run python -m backend [--port N] [--no-reload]` always binds
+  127.0.0.1. Checked: it listens on `127.0.0.1` only, and the laptop's LAN IP
+  can't reach it.
+- Tests:
+  - every endpoint called once leaves node and relationship counts unchanged
+  - no response contains `user_id`, a test username or its hash
+  - CORS allow/deny, including the browser preflight
+- Note: a 500 response has no CORS headers (Starlette's outermost error
+  layer), so the browser reports it as a CORS error. Check the API terminal
+  for the real error.
 
 ## Phase 4: Tests (~1 hr)
 

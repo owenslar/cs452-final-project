@@ -172,3 +172,57 @@ def test_neighborhood_route(api):
     assert set(fan) == {"id", "kind", "films"}  # nothing else about a fan leaves the server
     assert api.post("/graph/neighborhood", json={"seeds": [P + "alien"], "recs": ["r"] * 51}).status_code == 422
     assert api.post("/graph/neighborhood", json={"seeds": [P + "alien"], "max_fans_per_seed": 0}).status_code == 422
+
+
+# --- Phase 3: hardening -----------------------------------------------------------------
+
+def test_cors_allows_only_the_vite_dev_server():
+    with client_with(FakeDriver(RuntimeError("unused"))) as client:
+        for origin in ("http://localhost:5173", "http://127.0.0.1:5173"):
+            ok = client.get("/meta", headers={"Origin": origin})
+            assert ok.headers["access-control-allow-origin"] == origin
+        evil = client.get("/meta", headers={"Origin": "https://evil.example"})
+        assert "access-control-allow-origin" not in evil.headers
+        # Browser preflight for a JSON POST from the frontend
+        preflight = client.options("/recommend", headers={
+            "Origin": "http://localhost:5173", "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type"})
+        assert preflight.status_code == 200
+        assert "access-control-allow-credentials" not in preflight.headers
+        blocked = client.options("/recommend", headers={
+            "Origin": "https://evil.example", "Access-Control-Request-Method": "POST"})
+        assert blocked.status_code == 400
+
+
+def every_endpoint(api):
+    """Call every endpoint once, the way the frontend would. Yields responses."""
+    seeds = [P + "stalker", P + "alien"]
+    yield api.get("/health")
+    yield api.get("/meta")
+    yield api.get("/films/search", params={"q": "zzqtest"})
+    yield api.get(f"/films/{P}stalker")
+    rec = api.post("/recommend", json={"seeds": seeds, "alpha": 0})
+    yield rec
+    yield api.post("/graph/neighborhood", json={"seeds": seeds, "recs": [r["film"]["slug"] for r in rec.json()["results"]]})
+
+
+def counts(driver):
+    q = "MATCH (n) WITH count(n) AS nodes MATCH ()-[r]->() RETURN nodes, count(r) AS rels"
+    return driver.execute_query(q)[0][0].data()
+
+
+def test_api_never_changes_the_database(graph, api):
+    before = counts(graph)
+    for response in every_endpoint(api):
+        assert response.status_code == 200
+    assert counts(graph) == before
+
+
+def test_no_user_identity_in_any_response(graph, api):
+    from ingest.loader import hash_username
+    from tests.conftest import USERS
+    for response in every_endpoint(api):
+        text = response.text
+        assert "user_id" not in text
+        for user in USERS:
+            assert user not in text and hash_username(user) not in text
