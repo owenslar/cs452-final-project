@@ -100,3 +100,75 @@ def test_health_with_real_database(graph):
 def test_warm_up_runs_against_real_data(graph):
     from backend.app import warm_up
     assert warm_up(graph) > 0
+
+
+# --- Phase 2 routes, against the shared test graph -------------------------------------
+
+from tests.conftest import P  # noqa: E402
+
+
+@pytest.fixture
+def api(graph):
+    with TestClient(create_app(warm=False)) as client:
+        yield client
+
+
+def test_search_route(api):
+    films = api.get("/films/search", params={"q": "zzqtest paddi"}).json()
+    assert [f["slug"] for f in films] == [P + "paddington-2"]
+    assert set(films[0]) == {"slug", "title", "year", "poster_path", "genres", "fan_count"}
+    assert api.get("/films/search", params={"q": ""}).status_code == 422
+    assert api.get("/films/search", params={"q": "x" * 101}).status_code == 422
+    assert api.get("/films/search", params={"q": "?!*"}).json() == []
+
+
+def test_film_route(api):
+    body = api.get(f"/films/{P}stalker").json()
+    assert (body["fan_count"], body["neighbors"], body["component_size"]) == (2, 5, 7)
+    missing = api.get(f"/films/{P}nope")
+    assert missing.status_code == 404 and "not in the graph" in missing.json()["detail"]
+
+
+def test_recommend_route_matches_queries(api):
+    response = api.post("/recommend", json={"seeds": [P + "stalker", P + "heat"], "alpha": 0})
+    assert response.status_code == 200
+    scores = {r["film"]["slug"][len(P):]: r["score"] for r in response.json()["results"]}
+    assert scores == {"paddington-2": 6, "jeanne-dielman": 4, "ratatouille": 2, "mulholland-dr": 1, "alien": 1}
+
+
+def test_recommend_route_two_hop_and_empty_reason(api):
+    results = api.post("/recommend", json={"seeds": [P + "alien"], "alpha": 0}).json()["results"]
+    assert [r["hops"] for r in results] == [1, 1, 1, 2, 2, 2]
+    assert results[3]["through"][0]["slug"] == P + "paddington-2"
+    lonely = api.post("/recommend", json={"seeds": [P + "loner"]}).json()
+    assert lonely["results"] == [] and "nothing to recommend" in lonely["reason"]
+
+
+@pytest.mark.parametrize("body, status", [
+    ({"seeds": []}, 422),
+    ({"seeds": ["a", "b", "c", "d", "e"]}, 422),
+    ({"seeds": [P + "stalker"], "alpha": 1.5}, 422),
+    ({"seeds": [P + "stalker"], "limit": 51}, 422),
+    ({"seeds": [P + "stalker"], "unexpected": True}, 422),
+    ({"seeds": "not a list"}, 422),
+    ({"seeds": ["x" * 201]}, 422),
+    ({"seeds": [P + "does-not-exist"]}, 400),
+])
+def test_recommend_validation(api, body, status):
+    response = api.post("/recommend", json=body)
+    assert response.status_code == status
+    assert "Traceback" not in response.text
+
+
+def test_neighborhood_route(api):
+    recs = [r["film"]["slug"] for r in api.post("/recommend", json={"seeds": [P + "alien"], "alpha": 0}).json()["results"]]
+    response = api.post("/graph/neighborhood", json={"seeds": [P + "alien"], "recs": recs})
+    assert response.status_code == 200
+    g = response.json()
+    kinds = {n["kind"] for n in g["nodes"]}
+    assert kinds == {"film", "fan"}
+    assert all(paths for paths in g["paths"].values())  # every recommendation has a path to highlight
+    fan = next(n for n in g["nodes"] if n["kind"] == "fan")
+    assert set(fan) == {"id", "kind", "films"}  # nothing else about a fan leaves the server
+    assert api.post("/graph/neighborhood", json={"seeds": [P + "alien"], "recs": ["r"] * 51}).status_code == 422
+    assert api.post("/graph/neighborhood", json={"seeds": [P + "alien"], "max_fans_per_seed": 0}).status_code == 422

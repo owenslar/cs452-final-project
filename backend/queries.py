@@ -306,9 +306,11 @@ RETURN f {{ {FILM_FIELDS} }} AS film
 """
 
 MAX_FANS_PER_SEED = 50
+DEFAULT_FANS_PER_SEED = 15
 
 
-def neighborhood(driver: Driver, seeds: list[str], recs: list[str], max_fans_per_seed: int = 15) -> dict:
+def neighborhood(driver: Driver, seeds: list[str], recs: list[str],
+                 max_fans_per_seed: int = DEFAULT_FANS_PER_SEED) -> dict:
     """Graph-view data for seeds + recommended films (normally the slugs recommend() returned).
 
     Returns:

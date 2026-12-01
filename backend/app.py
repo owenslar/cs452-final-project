@@ -14,13 +14,14 @@ from collections.abc import Callable
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request
 from fastapi.responses import JSONResponse
 from neo4j import Driver
 from neo4j.exceptions import ServiceUnavailable, SessionExpired
 
 from backend import queries
-from backend.schemas import ErrorBody, Health, Meta
+from backend.schemas import (ErrorBody, Film, Health, Meta, NeighborhoodRequest, NeighborhoodResponse,
+                             RecommendRequest, RecommendResponse, SeedFilm)
 from ingest.db import Neo4jNotRunning, get_driver
 
 log = logging.getLogger("uvicorn.error")  # shows up in uvicorn's console output
@@ -129,6 +130,45 @@ def create_app(driver_factory: Callable[[], Driver] = api_driver, warm: bool = T
             poster_base_url=POSTER_BASE_URL,
             attribution=TMDB_ATTRIBUTION,
         )
+
+    # Each route: validated input -> one backend.queries call -> response model.
+    # Plain `def` (not async): the neo4j driver is synchronous, so FastAPI runs
+    # these in its thread pool.
+    BAD_INPUT = {400: {"model": ErrorBody, "description": "A film isn't in the graph, or similar"}}
+
+    @app.get("/films/search", response_model=list[Film], tags=["films"])
+    def search(
+        driver: DB,
+        q: Annotated[str, Query(min_length=1, max_length=100, description="What the user typed", examples=["la la"])],
+        limit: Annotated[int, Query(ge=1, le=queries.MAX_LIMIT)] = 10,
+    ) -> list[dict]:
+        """Seed-picker autocomplete: films in the graph whose titles match every word
+        (the last word as a prefix). Accents and punctuation are ignored."""
+        return queries.search_films(driver, q, limit)
+
+    @app.get("/films/{slug}", response_model=SeedFilm, tags=["films"],
+             responses={404: {"model": ErrorBody, "description": "Film not in the graph"}})
+    def film(driver: DB, slug: Annotated[str, Path(max_length=200, examples=["whiplash-2014"])]) -> dict:
+        """One film, plus how connected it is (neighbors, component_size)."""
+        try:
+            return queries.get_seeds(driver, [slug])[0]
+        except queries.InvalidRequest:
+            raise HTTPException(status_code=404, detail=f"film not in the graph: {slug}")
+
+    @app.post("/recommend", response_model=RecommendResponse, tags=["recommendations"], responses=BAD_INPUT)
+    def recommend(driver: DB, body: RecommendRequest) -> dict:
+        """Ranked recommendations for 1-4 seed films. Read-only (POST only to send a JSON body).
+
+        1-hop results (share a fan with a seed) come first, ranked by
+        score / (fan_count + 5)^alpha; if there are fewer than `limit`, 2-hop
+        results fill the rest. Every result explains itself (`via` / `through`)."""
+        return queries.recommend(driver, body.seeds, alpha=body.alpha, min_shared=body.min_shared, limit=body.limit)
+
+    @app.post("/graph/neighborhood", response_model=NeighborhoodResponse, tags=["graph"], responses=BAD_INPUT)
+    def graph_neighborhood(driver: DB, body: NeighborhoodRequest) -> dict:
+        """Nodes, edges and highlight paths for the graph view of seeds + recommendations.
+        Fans are anonymous (fan-1, fan-2, ...) and numbered fresh per response."""
+        return queries.neighborhood(driver, body.seeds, body.recs, max_fans_per_seed=body.max_fans_per_seed)
 
     return app
 

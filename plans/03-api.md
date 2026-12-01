@@ -100,7 +100,7 @@ test graph moved to `tests/conftest.py`; all 100 existing tests still pass.
 - `tests/test_api.py`: 8 tests. Error paths use fake drivers, so they run
   without Neo4j.
 
-## Phase 2: Schemas + endpoints (~1.5 hrs)
+## Phase 2: Schemas + endpoints (~1.5 hrs) ✅
 
 1. **`schemas.py`, request models with the bounds the design doc's security
    section calls for:**
@@ -131,6 +131,26 @@ test graph moved to `tests/conftest.py`; all 100 existing tests still pass.
 **Check:** open `http://localhost:8000/docs` and try every endpoint from the
 browser. Use the plan 02 seeds (*La La Land* + *Whiplash*) and confirm the
 results match the CLI.
+
+**Done (Dec 1):**
+- `backend/schemas.py`:
+  - Requests forbid unknown fields and bound every input. Slugs are ≤ 200
+    chars, `q` is 1–100.
+  - Responses declare every field. Films with no TMDB genres come back as
+    `[]`, not `null`.
+  - Graph nodes are typed by `kind`, so a fan node can only ever contain
+    `id`, `kind` and `films`.
+- Routes:
+  - `GET /films/search`
+  - `GET /films/{slug}` (unknown → **404**)
+  - `POST /recommend`
+  - `POST /graph/neighborhood`
+- Each route is a few lines that call `backend.queries`. `/docs` has a
+  ready-made example (La La Land + Whiplash).
+- `/recommend` returns exactly the CLI's results (checked on La La Land +
+  Whiplash).
+- Errors: bad input → 422 with a readable message; an unknown seed → 400.
+- 13 new API tests (121 total).
 
 ## Phase 3: Security and local-only hardening (~30 min)
 
