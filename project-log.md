@@ -18,6 +18,7 @@
 | November 28th | post processor phase 3, seed diagnostics and empty results messages | 1 hour |
 | November 28th | Post processor phase 4, neighborhood queries to return graphs for frontend visualization | 1.5 hours |
 | November 30th | Post processor phase 5, manual recommendation formula fine tuning and niche dial functionality | 1.5 hours |
+| November 30th | Api phase 0, setup and install fastapi | 0.5 hours |
 
 Current time total: 27
 

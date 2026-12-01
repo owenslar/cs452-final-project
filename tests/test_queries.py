@@ -1,60 +1,15 @@
 """backend.queries tests against the real local Neo4j. Skipped if Neo4j isn't running.
 
-Recommendation tests use the design doc's example (user_a/b/c), loaded as
-"zz-test-q-" films and users and removed afterwards. Real data is never touched.
+Uses the shared test graph from tests/conftest.py (the design doc's user_a/b/c
+example, as "zz-test-q-" films). Real data is never touched.
 """
 
 import pytest
 from neo4j.exceptions import ClientError
 
 from backend.queries import InvalidRequest, lucene_query, neighborhood, read, recommend, search_films
-from ingest.loader import hash_username, load_user
-from ingest.parse import FavoriteFilm
-from ingest.postprocess import co_favorited, components, fan_count
-
-P = "zz-test-q-"
-TITLES = {"stalker": "Zzqtest Stalker", "paddington-2": "Zzqtest Paddington 2", "jeanne-dielman": "Zzqtest Jeanne Dielman",
-          "heat": "Zzqtest Heat", "mulholland-dr": "Zzqtest Mulholland Dr.", "ratatouille": "Zzqtest Ratatouille",
-          "alien": "Zzqtest Alien", "loner": "Zzqtest Loner", "island-1": "Zzqtest Island One",
-          "island-2": "Zzqtest Island Two"}
-GENRES = {"stalker": ["Science Fiction", "Drama"], "alien": ["Science Fiction", "Horror"], "heat": ["Crime"]}
-USERS = {
-    "zz-test-q-user-a": ["stalker", "paddington-2", "jeanne-dielman", "heat"],
-    "zz-test-q-user-b": ["stalker", "paddington-2", "mulholland-dr", "ratatouille"],
-    "zz-test-q-user-c": ["heat", "ratatouille", "paddington-2", "alien"],
-    "zz-test-q-user-d": ["loner"],                    # only favorite -> no CO_FAVORITED edges
-    "zz-test-q-user-e": ["island-1", "island-2"],     # 2-film group cut off from the rest
-}
-
-
-@pytest.fixture
-def driver():
-    try:
-        from ingest.db import get_driver
-
-        drv = get_driver()
-    except (Exception, SystemExit) as exc:  # SystemExit: ingest.db.Neo4jNotRunning
-        pytest.skip(f"Neo4j not reachable: {exc}")
-    yield drv
-    drv.execute_query("MATCH (n:Film) WHERE n.slug STARTS WITH 'zz-test-' DETACH DELETE n")
-    drv.close()
-
-
-@pytest.fixture
-def graph(driver):
-    ids = [hash_username(u) for u in USERS]
-    cleanup = "MATCH (n) WHERE n.user_id IN $ids OR n.slug STARTS WITH $p DETACH DELETE n"
-    driver.execute_query(cleanup, ids=ids, p=P)
-    for user, slugs in USERS.items():
-        load_user(driver, user, [FavoriteFilm(P + s, TITLES[s], 2000) for s in slugs])
-    for s, genres in GENRES.items():
-        driver.execute_query("MATCH (f:Film {slug: $s}) SET f.genres = $g", s=P + s, g=genres)
-    fan_count(driver, P)
-    co_favorited(driver, P)
-    components(driver, P)
-    yield driver
-    driver.execute_query(cleanup, ids=ids, p=P)
-
+from ingest.loader import hash_username
+from tests.conftest import P, USERS
 
 def titles(result):
     return [r["film"]["slug"][len(P):] for r in result["results"]]
