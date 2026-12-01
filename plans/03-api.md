@@ -224,7 +224,7 @@ fixtures. Skipped if Neo4j is down.
   `httpx`.
 - Totals: 131 tests (31 API), no warnings, ~12 s.
 
-## Phase 5: Manual check + docs (~30 min)
+## Phase 5: Manual check + docs (~30 min) ✅
 
 - Walk through the demo flow with `curl` or `/docs`:
   1. search "la la"
@@ -237,12 +237,35 @@ fixtures. Skipped if Neo4j is down.
   everything for the demo video. Skip it if time is short; two terminals work
   fine.
 
+**Done (Dec 1): demo flow against the live API** (`python -m backend`,
+warm start):
+
+| Step | Call | Result |
+| :--- | :--- | :--- |
+| 1 | `GET /health` | `{"status":"ok","films":4129}` |
+| 2 | `GET /meta` | default α 0.75, poster base `https://image.tmdb.org/t/p/w342` |
+| 3 | `GET /films/search?q=la la` / `whipl` | La La Land first (7 ms) / Whiplash (4 ms) |
+| 4 | `POST /recommend` La La Land + Whiplash | 10 results in 10 ms, 4 KB: Apocalypto, Rocky III, Central Station, Romeo + Juliet, Cold War… |
+| 5 | `POST /graph/neighborhood` with those 10 | 12 films, 26 fans, 63 edges in 19 ms, 8 KB. Every rec has a path (Apocalypto: one fan who loves both seeds) |
+| 6 | Poster from TMDB CDN | 200 `image/jpeg`, no key needed |
+| 7 | Niche seed (The History of Concrete) | 1-fan warning, 3 one-hop + 2 two-hop results |
+| 8 | 5 seeds | 422 "List should have at most 4 items" |
+
+**How to run it:**
+```
+docker compose start          # Neo4j (wait for "healthy" in docker compose ps)
+uv run python -m backend      # API on http://127.0.0.1:8000, docs at /docs
+```
+
+**Skipped:** an `api` service in `docker-compose.yml`. Two terminals work fine
+for the demo, and the frontend is the priority. Revisit only if there's time
+before recording.
+
 ---
 
 ## Done when
-- [ ] `uv run uvicorn backend.app:app --host 127.0.0.1 --port 8000` starts
-  and warms up. `/health` is OK
-- [ ] All six endpoints work from `/docs` and match the CLI's results
+- [x] `uv run python -m backend` starts on 127.0.0.1:8000 and warms up. `/health` is OK
+- [x] All six endpoints work from `/docs` and match the CLI's results
 - [x] Errors map to 400 / 422 / 503 / 500 with no stack traces
 - [x] CORS allows only the Vite dev server. Server bound to localhost
 - [x] API tests pass, including read-only and no-user_id checks

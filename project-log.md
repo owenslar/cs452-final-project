@@ -23,8 +23,9 @@
 | December 1st | Api phase 2, search, films, recommend, and neighborhood endpoints wired to use existing queries | 1 hour |
 | December 1st | Api phase 3, security hardening | 0.5 hours |
 | December 1st | Api phase 4, ensure good coverage for tests | 0.25 hours |
+| December 1st | Api phase 5, manual walk through of demo on backend to verify it is complete | 0.25 hours |
 
 
-Current time total: 29.75
+Current time total: 30
 
 
