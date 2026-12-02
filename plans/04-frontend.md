@@ -135,7 +135,7 @@ and the banner disappears by itself.
   page, logo, and CORS from `http://localhost:5173` were checked with curl. A
   visual check in the browser is still needed (by you).
 
-## Phase 2: Core app without the graph (~2.5 hrs) ← first demo-able point
+## Phase 2: Core app without the graph (~2.5 hrs) ← first demo-able point ✅
 
 1. **SeedPicker:**
    - The search box calls `/films/search` 200 ms after typing stops
@@ -164,6 +164,34 @@ and the banner disappears by itself.
 **Check:** the plan 03 demo flow works in the browser. Type "la la", pick La
 La Land, add Whiplash, and see Apocalypto and Rocky III at the top with "1 who
 loves La La Land, 1 who loves Whiplash." The dial visibly changes the list.
+
+**Done (Dec 2):**
+- `SeedPicker`:
+  - 200 ms debounced search; a newer search aborts the older one
+  - each answer is tagged with its query, so "No films match" never flashes
+    before the response arrives
+  - ↑/↓/Enter/Esc work, and Backspace in an empty box removes the last chip
+  - films already picked are hidden from the dropdown
+  - The "random film" button was skipped (optional).
+- `NicheDial`: 0–1 in steps of 0.05, starting at `meta.default_alpha`.
+- `Results`:
+  - cards show the poster (or a lettered tile), title, year, fan line, the
+    why from `explain.ts`, the genre tag or surprise tag, and a "show path"
+    toggle (it only highlights the card until Phase 3)
+  - warnings appear above the list, and `reason` appears when it's empty
+- **Loading state:**
+  - It's derived, not stored: the answer is "stale" when its request key
+    doesn't match what's on screen. So the old list dims the moment the dial
+    moves, and the 250 ms-debounced request then replaces it.
+  - The skeleton only shows on the very first load.
+- `explain.test.ts` (6 tests) was written now rather than in Phase 4.
+- **Verified:**
+  - the app's exact requests: "la la" puts La La Land first; at α=0.75,
+    La La Land + Whiplash gives Apocalypto, Rocky III, Central Station
+    ("1 who loves La La Land, 1 who loves Whiplash"), and α=0 gives
+    Interstellar, Eternal Sunshine, Dune: Part Two
+  - a headless Chrome render mounts with the film count and α=0.75
+  - Clicking through it visually still needs a human.
 
 ## Phase 3: Graph view (~2.5 hrs)
 

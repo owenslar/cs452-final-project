@@ -1,11 +1,21 @@
-// Page layout and top-level state.
-// Phase 1: shell (header, status banner, placeholders, TMDB attribution).
-// Phase 2 fills the controls and results; Phase 3 the graph (plans/04-frontend.md).
+// Page layout and top-level state: the seeds, the niche dial, the results,
+// and which result's path is highlighted. The graph arrives in Phase 3
+// (plans/04-frontend.md).
 
 import { useEffect, useState } from 'react'
-import { api, type Meta } from './api'
+import { api, ApiError, type Film, type Meta, type RecommendResponse } from './api'
+import NicheDial from './components/NicheDial'
+import Results, { type ResultsState } from './components/Results'
+import SeedPicker from './components/SeedPicker'
 import StatusBanner from './components/StatusBanner'
+import { useDebounced } from './useDebounced'
 import { useHealth } from './useHealth'
+
+const FALLBACK_MAX_SEEDS = 4
+const FALLBACK_ALPHA = 0.75
+const RESULT_LIMIT = 20
+
+type Outcome = { key: string; data?: RecommendResponse; error?: string }
 
 export default function App() {
   const health = useHealth()
@@ -17,6 +27,50 @@ export default function App() {
     if (!apiUp || meta) return
     api.meta().then(setMeta).catch(() => {}) // retried on the next health change
   }, [apiUp, meta])
+
+  const [seeds, setSeeds] = useState<Film[]>([])
+  const [alphaChoice, setAlphaChoice] = useState<number | null>(null) // null = the API's default
+  const [focused, setFocused] = useState<string | null>(null) // rec slug whose path is shown
+  const [outcome, setOutcome] = useState<Outcome | null>(null) // last /recommend answer
+  const maxSeeds = meta?.max_seeds ?? FALLBACK_MAX_SEEDS
+  const alpha = alphaChoice ?? meta?.default_alpha ?? FALLBACK_ALPHA
+
+  // Rerun /recommend 250 ms after seeds or α stop changing. The key is a
+  // string so the debounce only restarts on a real change.
+  const key = JSON.stringify({ alpha, slugs: seeds.map((s) => s.slug) })
+  const request = useDebounced(key, 250)
+  useEffect(() => {
+    const { alpha: requestAlpha, slugs } = JSON.parse(request) as { alpha: number; slugs: string[] }
+    if (slugs.length === 0) return
+    const controller = new AbortController()
+    api
+      .recommend({ seeds: slugs, alpha: requestAlpha, limit: RESULT_LIMIT }, controller.signal)
+      .then((data) => setOutcome({ key: request, data }))
+      .catch((error) => {
+        if (controller.signal.aborted) return
+        setOutcome({ key: request, error: error instanceof ApiError ? error.message : String(error) })
+      })
+    return () => controller.abort()
+  }, [request])
+
+  // Loading = the answer we have isn't for what's on screen now.
+  let results: ResultsState
+  if (seeds.length === 0) results = { kind: 'idle' }
+  else if (outcome?.key !== key) results = { kind: 'loading', previous: outcome?.data ?? null }
+  else if (outcome.error !== undefined) results = { kind: 'error', message: outcome.error }
+  else results = { kind: 'done', data: outcome.data! }
+
+  function addSeed(film: Film) {
+    setSeeds((current) =>
+      current.length >= maxSeeds || current.some((s) => s.slug === film.slug) ? current : [...current, film],
+    )
+    setFocused(null)
+  }
+
+  function removeSeed(slug: string) {
+    setSeeds((current) => current.filter((s) => s.slug !== slug))
+    setFocused(null)
+  }
 
   return (
     <div className="app">
@@ -31,13 +85,14 @@ export default function App() {
       <StatusBanner health={health} />
 
       <section className="controls panel" aria-label="Your films">
-        <p className="muted">Seed picker and niche dial go here (Phase 2).</p>
+        <SeedPicker seeds={seeds} max={maxSeeds} meta={meta} onAdd={addSeed} onRemove={removeSeed} />
+        <NicheDial value={alpha} onChange={setAlphaChoice} />
       </section>
 
       <main className="workspace">
         <section className="panel results" aria-label="Recommendations">
           <h2>Recommendations</h2>
-          <p className="muted">Pick up to 4 films you love to get started.</p>
+          <Results state={results} meta={meta} focused={focused} onFocus={setFocused} />
         </section>
         <section className="panel graph" aria-label="Graph">
           <h2>How they connect</h2>
