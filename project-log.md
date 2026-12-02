@@ -25,8 +25,9 @@
 | December 1st | Api phase 4, ensure good coverage for tests | 0.25 hours |
 | December 1st | Api phase 5, manual walk through of demo on backend to verify it is complete | 0.25 hours |
 | December 1st | Frontend plan created and phase 0 completed, React + Vite scaffolding | 1 hour |
+| December 2nd | Frontend phase 1, typed functions for every endpoint, initial ui pass in App.tsx, and status banner added to monitor health of backend | 1 hour |
 
 
-Current time total: 31
+Current time total: 32
 
 

@@ -355,7 +355,7 @@ export interface components {
              * Max Fans Per Seed
              * @default 15
              */
-            max_fans_per_seed: number;
+            max_fans_per_seed?: number;
         };
         /** NeighborhoodResponse */
         NeighborhoodResponse: {
@@ -400,18 +400,18 @@ export interface components {
              * @description Niche dial: 0 = canon, 1 = one-person picks
              * @default 0.75
              */
-            alpha: number;
+            alpha?: number;
             /**
              * Min Shared
              * @description Minimum people linking a 1-hop result to your seeds
              * @default 1
              */
-            min_shared: number;
+            min_shared?: number;
             /**
              * Limit
              * @default 20
              */
-            limit: number;
+            limit?: number;
         };
         /** RecommendResponse */
         RecommendResponse: {

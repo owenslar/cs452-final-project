@@ -9,7 +9,7 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run",
-    "gen:api": "npx -y openapi-typescript@7.13.0 http://127.0.0.1:8000/openapi.json -o src/api-types.ts"
+    "gen:api": "npx -y openapi-typescript@7.13.0 http://127.0.0.1:8000/openapi.json --default-non-nullable false -o src/api-types.ts"
   },
   "dependencies": {
     "@react-sigma/core": "^6.0.0",

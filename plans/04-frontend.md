@@ -94,7 +94,7 @@ while the API is running.
 - Checked: `npm run build` (219 KB JS, 69 KB gzipped), `npm test`,
   `npm run lint`, and `npm run dev` serving "Four Degrees" on localhost only.
 
-## Phase 1: API client + app shell (~45 min)
+## Phase 1: API client + app shell (~45 min) ✅
 
 1. `api.ts`: one typed function per endpoint, using the generated types.
    - Non-2xx responses become an `ApiError` carrying the API's `detail`
@@ -114,6 +114,26 @@ while the API is running.
 
 **Check:** with the API stopped, the banner explains what to start. Start it,
 and the banner disappears by itself.
+
+**Done (Dec 1):**
+- `src/api.ts`:
+  - typed `api.health / meta / search / film / recommend / neighborhood`
+  - `ApiError` (status 0 = API unreachable)
+  - `formatDetail` turns 422 lists into one line
+  - `posterUrl`
+- `npm run gen:api` now passes `--default-non-nullable false`. Without it,
+  request fields that have defaults (`alpha`, `limit`, …) were generated as
+  required. Found by the build.
+- `src/useHealth.ts` polls `/health` every 3 s while something is down and
+  every 30 s while OK. States: api-down / db-down / error / ok.
+  `StatusBanner` shows the exact command to run.
+- `App.tsx` shell: header (with the graph's film count), banner, controls
+  panel, results + graph panels, and a footer with **TMDB's official logo**
+  (`public/tmdb-logo.svg`, downloaded unchanged from TMDB's attribution page)
+  and the notice from `/meta`. Closes the attribution item from plan 01.
+- `src/api.test.ts`: 7 vitest tests. Build, lint and tests pass. The dev
+  page, logo, and CORS from `http://localhost:5173` were checked with curl. A
+  visual check in the browser is still needed (by you).
 
 ## Phase 2: Core app without the graph (~2.5 hrs) ← first demo-able point
 
@@ -207,8 +227,8 @@ Note anything awkward to fix on Dec 4 (the schedule's tune/fix day).
 - [ ] Search → seeds → recommendations with posters and explanations works
 - [ ] Niche dial changes results live. Warnings / reasons / errors display clearly
 - [ ] Graph view shows seeds, recs and fans, with "show path" highlighting
-- [ ] Banner explains a stopped API or database
-- [ ] TMDB attribution notice + logo in the UI
+- [x] Banner explains a stopped API or database
+- [x] TMDB attribution notice + logo in the UI
 - [ ] `vitest` passes. Generated API types are up to date
 - [ ] Demo flow rehearsed. Project log updated
 
