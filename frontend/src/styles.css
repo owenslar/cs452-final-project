@@ -1,0 +1,19 @@
+/* Four Degrees: one stylesheet. Colors and spacing live in variables. */
+:root {
+  --bg: #14161a;
+  --panel: #1d2026;
+  --text: #e8e6e3;
+  --muted: #9aa0a6;
+  --accent: #e0a35a;   /* seeds */
+  --rec: #6fb7a8;      /* recommendations */
+  --via: #8a8fb8;      /* in-between films */
+  --radius: 10px;
+  color-scheme: dark;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+body {
+  margin: 0;
+}
