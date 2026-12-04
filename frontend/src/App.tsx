@@ -1,9 +1,9 @@
 // Page layout and top-level state: the seeds, the niche dial, the results,
-// and which result's path is highlighted. The graph arrives in Phase 3
-// (plans/04-frontend.md).
+// the graph, and which result's path is highlighted (plans/04-frontend.md).
 
 import { useEffect, useState } from 'react'
-import { api, ApiError, type Film, type Meta, type RecommendResponse } from './api'
+import { api, ApiError, type Film, type Meta, type NeighborhoodResponse, type RecommendResponse } from './api'
+import GraphView from './components/GraphView'
 import NicheDial from './components/NicheDial'
 import Results, { type ResultsState } from './components/Results'
 import SeedPicker from './components/SeedPicker'
@@ -16,6 +16,9 @@ const FALLBACK_ALPHA = 0.75
 const RESULT_LIMIT = 20
 
 type Outcome = { key: string; data?: RecommendResponse; error?: string }
+type GraphOutcome = { key: string; data?: NeighborhoodResponse; error?: string }
+
+const message = (error: unknown) => (error instanceof ApiError ? error.message : String(error))
 
 export default function App() {
   const health = useHealth()
@@ -48,7 +51,7 @@ export default function App() {
       .then((data) => setOutcome({ key: request, data }))
       .catch((error) => {
         if (controller.signal.aborted) return
-        setOutcome({ key: request, error: error instanceof ApiError ? error.message : String(error) })
+        setOutcome({ key: request, error: message(error) })
       })
     return () => controller.abort()
   }, [request])
@@ -59,6 +62,31 @@ export default function App() {
   else if (outcome?.key !== key) results = { kind: 'loading', previous: outcome?.data ?? null }
   else if (outcome.error !== undefined) results = { kind: 'error', message: outcome.error }
   else results = { kind: 'done', data: outcome.data! }
+
+  // After each /recommend answer, fetch the graph for its seeds + results.
+  const [graphOutcome, setGraphOutcome] = useState<GraphOutcome | null>(null)
+  useEffect(() => {
+    if (!outcome?.data) return
+    const { key: forKey, data } = outcome
+    const controller = new AbortController()
+    api
+      .neighborhood(
+        { seeds: data.seeds.map((s) => s.slug), recs: data.results.map((r) => r.film.slug) },
+        controller.signal,
+      )
+      .then((graph) => setGraphOutcome({ key: forKey, data: graph }))
+      .catch((error) => {
+        if (controller.signal.aborted) return
+        setGraphOutcome({ key: forKey, error: message(error) })
+      })
+    return () => controller.abort()
+  }, [outcome])
+  const graphCurrent = graphOutcome?.key === key
+
+  // Clicking a rec in the graph focuses it; bring its card into view too.
+  useEffect(() => {
+    if (focused) document.getElementById(`rec-${focused}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [focused])
 
   function addSeed(film: Film) {
     setSeeds((current) =>
@@ -96,7 +124,21 @@ export default function App() {
         </section>
         <section className="panel graph" aria-label="Graph">
           <h2>How they connect</h2>
-          <p className="muted">The graph view goes here (Phase 3).</p>
+          {seeds.length === 0 ? (
+            <p className="muted">Your films, their recommendations, and the fans linking them show up here.</p>
+          ) : (
+            <GraphView
+              data={graphOutcome?.data ?? null}
+              stale={!graphCurrent}
+              error={graphCurrent ? (graphOutcome?.error ?? null) : null}
+              meta={meta}
+              focused={focused}
+              onFocus={setFocused}
+              seedSlugs={seeds.map((s) => s.slug)}
+              canAddSeed={seeds.length < maxSeeds}
+              onAddSeed={addSeed}
+            />
+          )}
         </section>
       </main>
 

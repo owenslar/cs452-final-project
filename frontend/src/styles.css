@@ -96,7 +96,15 @@ code {
 }
 
 .graph {
+  /* Stays in view while the results list scrolls past. */
+  position: sticky;
+  top: 16px;
+  align-self: start;
+  height: calc(100vh - 32px);
   min-height: 520px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
 @media (max-width: 900px) {
@@ -444,4 +452,99 @@ code {
   50% {
     opacity: 0.4;
   }
+}
+
+/* --- graph ---------------------------------------------------------------------------- */
+
+.graph-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 480px;
+  border-radius: 8px;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.graph-sigma {
+  position: absolute;
+  inset: 0;
+  background: transparent;
+}
+
+.graph-sigma .sigma-container {
+  width: 100%;
+  height: 100%;
+}
+
+.graph-legend {
+  position: absolute;
+  left: 10px;
+  bottom: 8px;
+  margin: 0;
+  padding: 6px 10px;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  color: var(--muted);
+  background: rgba(20, 22, 26, 0.8);
+  border-radius: 6px;
+  pointer-events: none;
+}
+
+.dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  vertical-align: -1px;
+}
+
+.dot--small {
+  width: 6px;
+  height: 6px;
+  vertical-align: 1px;
+}
+
+.graph-popover {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  gap: 10px;
+  max-width: 300px;
+  padding: 10px 28px 10px 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+.graph-popover p {
+  margin: 2px 0 8px;
+}
+
+.graph-popover__close {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
+
+.button-small {
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--bg);
+  background: var(--accent);
+  border: none;
+  border-radius: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.button-small:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.graph-note {
+  margin: 8px 0 0;
 }

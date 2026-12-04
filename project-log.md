@@ -27,7 +27,8 @@
 | December 1st | Frontend plan created and phase 0 completed, React + Vite scaffolding | 1 hour |
 | December 2nd | Frontend phase 1, typed functions for every endpoint, initial ui pass in App.tsx, and status banner added to monitor health of backend | 1 hour |
 | December 2nd | Frontend phase 2, search box, niche dial, result cards, explanation tags | 1.5 hours |
+| December 3rd and 4th | Frontend phase 3, graph view | 2.5 hours |
 
-Current time total: 33.5
+Current time total: 36
 
 

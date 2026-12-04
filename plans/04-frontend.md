@@ -193,7 +193,7 @@ loves La La Land, 1 who loves Whiplash." The dial visibly changes the list.
   - a headless Chrome render mounts with the film count and α=0.75
   - Clicking through it visually still needs a human.
 
-## Phase 3: Graph view (~2.5 hrs)
+## Phase 3: Graph view (~2.5 hrs) ✅
 
 1. `graph.ts`, a pure function from `/graph/neighborhood` to a graphology
    `Graph`:
@@ -219,6 +219,47 @@ loves La La Land, 1 who loves Whiplash." The dial visibly changes the list.
 
 **Check:** for La La Land + Whiplash, clicking "show path" on Apocalypto lights
 up one fan dot connected to both seeds and to Apocalypto.
+
+**Done (Dec 2):**
+- `graph.ts`:
+  - `buildGraph` (pure, deterministic): seeds on a small circle, the rest on
+    a big one, then 300 ForceAtlas2 steps
+  - `pathNodes` / `neighborhoodOf` / `edgesWithin` work out what to light up
+  - `graph.test.ts` (6 tests)
+- **Sigma 4 is a new major with a different styling model**:
+  - Styles are declared once, as functions of node state.
+  - Highlighting sets sigma's built-in `isHighlighted` state on nodes and
+    edges, and sigma derives `hasHighlighted` itself. The styles dim
+    everything else, so hovering or showing a path is a state update, not a
+    graph rebuild.
+  - Custom styles *replace* the defaults, so ours are layered as
+    `[DEFAULT_STYLES.nodes, ours]`.
+  - **Gotchas found by screenshot:**
+    - `itemSizesReference` defaults to `"positions"` (graph units), which
+      made nodes huge, so it's set to `"screen"`.
+    - `autoRescaleContent: 'labels'` keeps edge labels inside the frame.
+- `GraphView.tsx`:
+  - hover lights a node + its neighbors
+  - "show path" on a card, or clicking a rec node, lights its route, and lit
+    fans grow and turn white
+  - clicking a film opens a popover with poster, fan count, role and "Add as
+    seed" (disabled at 4 seeds)
+  - clicking empty space clears both
+  - a legend is shown, plus the "+128 more fans of La La Land not drawn" note
+- `App.tsx` fetches `/graph/neighborhood` after each `/recommend` answer, for
+  its seeds + results. While the next one loads, the old graph stays up but
+  dims. Clicking a rec node scrolls its card into view.
+- **Layout fix:** the graph panel is sticky and as tall as the window.
+  Without that, the grid stretched it to the height of the results list
+  (2,600 px), and the graph was drawn off-screen.
+- Posters inside nodes (optional item 5) were skipped.
+- **Verified** by driving headless Chrome over the DevTools protocol (no
+  installs, no console errors):
+  - La La Land + Whiplash → "show path" on Apocalypto lights one fan joined
+    to both seeds and Apocalypto
+  - clicking the node opens the popover, and "Add as seed" adds a third chip
+  - The History of Concrete → "show path" on Real Steel lights History of
+    Concrete → fan → The Holdovers → fan → Real Steel
 
 ## Phase 4: Polish + tests (~1.5 hrs)
 

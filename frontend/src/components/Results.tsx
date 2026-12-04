@@ -58,7 +58,7 @@ function Card({ rec, meta, focused, onFocus }: { rec: Recommendation; meta: Meta
   const genre = genreNote(rec)
   const why = whyLines(rec)
   return (
-    <li className={`card ${focused ? 'is-focused' : ''}`}>
+    <li id={`rec-${rec.film.slug}`} className={`card ${focused ? 'is-focused' : ''}`}>
       <Poster film={rec.film} meta={meta} className="poster--card" />
       <div className="card__body">
         <h3 className="card__title">
