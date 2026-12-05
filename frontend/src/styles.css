@@ -39,6 +39,13 @@ h2 {
   margin-bottom: 8px;
 }
 
+/* One visible keyboard-focus style everywhere (mouse clicks don't show it). */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
 code {
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
   font-size: 0.9em;
@@ -100,8 +107,9 @@ code {
   position: sticky;
   top: 16px;
   align-self: start;
-  height: calc(100vh - 32px);
-  min-height: 520px;
+  /* Fits below the header + controls on first view (≈290 px), so nothing
+     important starts below the fold at 1440×900 or 1920×1080. */
+  height: max(480px, calc(100vh - 290px));
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -127,7 +135,14 @@ code {
   align-items: baseline;
 }
 
-.status-banner code {
+.status-banner /* One visible keyboard-focus style everywhere (mouse clicks don't show it). */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+code {
   background: rgba(0, 0, 0, 0.3);
   padding: 2px 6px;
   border-radius: 4px;
@@ -477,19 +492,13 @@ code {
 }
 
 .graph-legend {
-  position: absolute;
-  left: 10px;
-  bottom: 8px;
-  margin: 0;
-  padding: 6px 10px;
+  margin: 8px 0 0;
+  padding: 0;
   list-style: none;
   display: flex;
   flex-wrap: wrap;
   gap: 4px 14px;
   color: var(--muted);
-  background: rgba(20, 22, 26, 0.8);
-  border-radius: 6px;
-  pointer-events: none;
 }
 
 .dot {
@@ -546,5 +555,5 @@ code {
 }
 
 .graph-note {
-  margin: 8px 0 0;
+  margin: 4px 0 0;
 }

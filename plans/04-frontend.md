@@ -261,7 +261,7 @@ up one fan dot connected to both seeds and to Apocalypto.
   - The History of Concrete → "show path" on Real Steel lights History of
     Concrete → fan → The Holdovers → fan → Real Steel
 
-## Phase 4: Polish + tests (~1.5 hrs)
+## Phase 4: Polish + tests (~1.5 hrs) ✅
 
 - `vitest` tests for the pure parts:
   - `explain.ts`: 1-hop wording, plurals, 2-hop wording
@@ -275,6 +275,36 @@ up one fan dot connected to both seeds and to Apocalypto.
   slider with `aria-valuetext`, posters with alt text.
 - A README stub with how to run all three pieces (Neo4j, API, frontend) and
   the TMDB attribution. The full README comes Dec 9 per the design doc.
+
+**Done (Dec 4):**
+- **Tests:** 20 vitest tests (explain 6, graph 7, api 7). Most were written
+  during Phases 2–3. This phase added "duplicate edges merge into one".
+  `uv run pytest` is still 131 passing.
+- **Visual pass** (headless Chrome screenshots at 1440×900 and 1920×1080,
+  with Borat's 85-character title and the poster-less *Paint Drying*):
+  - **Fixed: graph below the fold.** The panel was window-height but started
+    about 265 px down, so the bottom (often a seed) was cut off. It's now
+    `max(480px, 100vh − 290px)` and still sticky.
+  - **Fixed: legend overlapping nodes.** It moved from inside the canvas to
+    a row underneath.
+  - Long titles wrap cleanly in chips, cards and warnings. Missing posters
+    show a lettered tile.
+  - There are 17 poster-less films, not the 6 the plan said, and all are
+    handled the same way.
+- **Accessibility:**
+  - one orange `:focus-visible` ring for keyboard focus
+  - the slider has `aria-valuetext` ("0.75, favors obscure films")
+  - the graph canvas has `role="img"` and a label saying the same
+    connections are written out on each card
+  - Every control was already a real `<button>`, `<label>` or `<input>`.
+  - **Changed:** posters keep `alt=""`. Each one sits next to its title text,
+    so it's decorative, and descriptive alt text would make screen readers
+    read every title twice.
+- **README stub** (`README.md`): what it is, first-time setup, the three run
+  commands, a data/privacy note (the graph isn't in the repo, usernames are
+  salted hashes, fans are anonymous), tests, layout, and the TMDB logo and
+  notice. The README gives no crawl commands; it points to the plans
+  instead.
 
 ## Phase 5: Demo run-through (~30 min, with you)
 

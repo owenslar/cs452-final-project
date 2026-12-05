@@ -1,3 +1,9 @@
+/** Words for screen readers instead of a bare number. */
+function describe(alpha: number): string {
+  const lean = alpha < 0.25 ? 'favors popular films' : alpha < 0.6 ? 'balanced' : 'favors obscure films'
+  return `${alpha.toFixed(2)}, ${lean}`
+}
+
 /** The α slider: 0 ranks by raw overlap (popular), 1 strongly favors films few people love. */
 export default function NicheDial({ value, onChange }: { value: number; onChange: (alpha: number) => void }) {
   return (
@@ -14,6 +20,7 @@ export default function NicheDial({ value, onChange }: { value: number; onChange
           max={1}
           step={0.05}
           value={value}
+          aria-valuetext={describe(value)}
           onChange={(e) => onChange(Number(e.target.value))}
         />
         <span className="muted small">obscure</span>

@@ -28,6 +28,7 @@
 | December 2nd | Frontend phase 1, typed functions for every endpoint, initial ui pass in App.tsx, and status banner added to monitor health of backend | 1 hour |
 | December 2nd | Frontend phase 2, search box, niche dial, result cards, explanation tags | 1.5 hours |
 | December 3rd and 4th | Frontend phase 3, graph view | 2.5 hours |
+| December 5th | Frontend phase 4, testing pass and extra touchups, added README | 1 hour |
 
 Current time total: 36
 

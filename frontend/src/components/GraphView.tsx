@@ -108,7 +108,11 @@ export default function GraphView({ data, stale, error, meta, focused, onFocus, 
 
   return (
     <>
-      <div className={`graph-canvas ${stale ? 'is-stale' : ''}`}>
+      <div
+        className={`graph-canvas ${stale ? 'is-stale' : ''}`}
+        role="img"
+        aria-label="Graph of your films, their recommendations, and the anonymous fans linking them. The same connections are written out on each recommendation card."
+      >
         <SigmaContainer graph={graph} options={SIGMA_OPTIONS} className="graph-sigma">
           <Interactions
             data={data}
@@ -127,7 +131,6 @@ export default function GraphView({ data, stale, error, meta, focused, onFocus, 
             }}
           />
         </SigmaContainer>
-        <Legend />
         {popFilm && popFilm.kind === 'film' && popover && (
           <div className="graph-popover" style={{ left: popover.x + 12, top: popover.y + 12 }}>
             <Poster film={popFilm} meta={meta} className="poster--card" />
@@ -161,6 +164,7 @@ export default function GraphView({ data, stale, error, meta, focused, onFocus, 
           </div>
         )}
       </div>
+      <Legend />
       {hidden.length > 0 && (
         <p className="muted small graph-note">
           Showing a sample of fans:{' '}

@@ -50,6 +50,12 @@ describe('buildGraph', () => {
     }
   })
 
+  it('merges duplicate edges (either direction) into one', () => {
+    const extra = [{ source: 'fan-1', target: 'film:a' }, { source: 'film:a', target: 'fan-1' }]
+    const g = buildGraph({ ...data, edges: [...data.edges, ...extra] })
+    expect(g.size).toBe(7)
+  })
+
   it('skips edges to nodes it was not sent', () => {
     const g = buildGraph({ ...data, edges: [...data.edges, { source: 'fan-9', target: 'film:a' }] })
     expect(g.size).toBe(7)
