@@ -66,7 +66,7 @@ your film ──► people who also have it in their top 4 ──► their other
 No. Recommendations come from graph queries and a scoring formula, not from
 a machine learning model or an LLM.
 
-## How did I use AI to build your project?
+## How did I use AI to build my project?
 
 I used Claude Code throughout. For each part (ingest, recommendations, API,
 frontend), I had it draft a phased plan (`plans/`), reviewed and adjusted
