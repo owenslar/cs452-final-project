@@ -61,12 +61,12 @@ your film ──► people who also have it in their top 4 ──► their other
    TMDB by title and year needed fallbacks, fuzzy matching, and a few
    films checked by hand because they weren't matching up to anything.
 
-## Does your project integrate with AI?
+## Does my project integrate with AI?
 
 No. Recommendations come from graph queries and a scoring formula, not from
 a machine learning model or an LLM.
 
-## How did you use AI to build your project?
+## How did I use AI to build your project?
 
 I used Claude Code throughout. For each part (ingest, recommendations, API,
 frontend), I had it draft a phased plan (`plans/`), reviewed and adjusted
@@ -76,7 +76,7 @@ recommendation formula, write tests, and check the frontend with
 screenshots. There was a few rules I set myself such as: no usernames stored, no getting around
 Cloudflare, and nothing committed without me reviewing it first.
 
-## Why this project is interesting to you
+## Why this project is interesting to me
 
 Most recommenders suggest more of what you already watch. I don't watch a TON of movies, but I do watch more than the average person if I had to guess. My older brother watches way more than the average person. Both of us are always wanting to find hidden gem movies, and it is really hard to do that. I wanted to see if I could build an interesting data set that could give me movie recommendations for things I had never heard of that I might like. I am aware this recommendation system is volatile and probably will frequently give a recommendation that people would hate, but I am ok with that because of the spirit of this project. I am ok with watching a werid movie that I hate because that means I was close to watching a weird movie that I love.
 
