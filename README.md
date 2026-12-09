@@ -1,12 +1,15 @@
 # Four Degrees
 
+> ## 📄 [Read the Final Report →](FINAL_REPORT.md)
+> Summary, diagrams, demo video, learnings, and design notes.
+
 Pick up to four films you love. Four Degrees finds films loved by the
 people who love yours, using thousands of public Letterboxd "top 4"
 favorites stored as a graph in Neo4j. A niche dial trades popular picks for
 weird ones, and a graph view shows the anonymous fans connecting each
 recommendation to your films.
 
-CS 452 final project. *This is a stub. The full README is coming Dec 9.*
+CS 452 final project. 
 
 ## Run it
 

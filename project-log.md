@@ -29,7 +29,9 @@
 | December 2nd | Frontend phase 2, search box, niche dial, result cards, explanation tags | 1.5 hours |
 | December 3rd and 4th | Frontend phase 3, graph view | 2.5 hours |
 | December 5th | Frontend phase 4, testing pass and extra touchups, added README | 1 hour |
+| December 8th | Create final report markdown file | 0.5 hours |
+| November 17th - December 8th | Throughout the whole project I spent time collaborating with others. This included getting feedback from my brothers on the project, and attending class to learn from others reports, and sharing mine in class as well | 3 hours |
 
-Current time total: 36
+TOTAL TIME SPENT: 41 hours
 
 
